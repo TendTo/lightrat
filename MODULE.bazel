@@ -33,7 +33,7 @@ git_override(
 )
 
 # Bazel rules for packaging the project
-bazel_dep(name = "rules_pkg", version = "1.3.0")
+bazel_dep(name = "rules_pkg", version = "1.4.0")
 
 # Google C++ Style Guide
 bazel_dep(name = "cpplint", version = "2.0.2", dev_dependency = True)
