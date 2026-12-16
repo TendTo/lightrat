@@ -8,14 +8,20 @@
 #error LIGHTRAT_PYTHON is not defined. Ensure you are building with the option '--config=py'
 #endif
 
+#include <gmpxx.h>
 #include <nanobind/nanobind.h>
 #include <nanobind/operators.h>
 #include <nanobind/stl/string.h>
+
+#include <cstdint>
+#include <string>
 
 #include "lightrat/Rational.h"
 #include "lightrat/errors.h"
 #include "lightrat/version.h"
 
+// Comparisons and arithmetic with Python floats and strings.
+// Note: floats must be bound as `double`, since a C++ `float` would silently round them to single precision.
 #define COMPARE_OVERLOADS(r) \
   def(nb::self == r)         \
       .def(nb::self != r)    \
@@ -40,17 +46,189 @@
       .def(r* nb::self)         \
       .def(r / nb::self)
 
+#define INPLACE_OVERLOADS(r)                   \
+  def(nb::self += r, nb::rv_policy::none)      \
+      .def(nb::self -= r, nb::rv_policy::none) \
+      .def(nb::self *= r, nb::rv_policy::none) \
+      .def(nb::self /= r, nb::rv_policy::none)
+
 namespace nb = nanobind;
 using namespace nb::literals;
 
 using Rational = lightrat::Rational<>;
 
+namespace {
+
+std::uint64_t py_hash_modulus = 0;  ///< sys.hash_info.modulus
+Py_hash_t py_hash_inf = 0;          ///< sys.hash_info.inf
+
+/**
+ * Convert a Python int to a GMP integer, exactly.
+ * Uses base 16, which is not subject to the limit Python imposes on the number of digits of int-to-str conversions.
+ * @param value Python int
+ * @return the GMP integer with the same value
+ */
+mpz_class mpz_from_int(const nb::handle value) {
+  const nb::str hex = nb::steal<nb::str>(PyNumber_ToBase(value.ptr(), 16));
+  if (!hex.is_valid()) throw nb::python_error();
+  mpz_class z;
+  // PyNumber_ToBase produces strings like "0x1f" or "-0x1f", which GMP understands with base 0
+  if (z.set_str(hex.c_str(), 0) != 0) throw nb::value_error("cannot convert the integer to a Rational");
+  return z;
+}
+
+/**
+ * Convert a GMP integer to a Python int, exactly.
+ * @param z GMP integer
+ * @return the Python int with the same value
+ */
+nb::int_ int_from_mpz(const mpz_class& z) {
+  PyObject* const obj = PyLong_FromString(z.get_str(16).c_str(), nullptr, 16);
+  if (obj == nullptr) throw nb::python_error();
+  return nb::steal<nb::int_>(obj);
+}
+
+/**
+ * Convert a Python int to a Rational, exactly.
+ * @param value Python int
+ * @return the Rational with the same value
+ */
+Rational rational_from_int(const nb::int_& value) {
+  int overflow = 0;
+  const long long v = PyLong_AsLongLongAndOverflow(value.ptr(), &overflow);  // NOLINT(runtime/int)
+  if (overflow == 0) {
+    if (v == -1 && PyErr_Occurred()) throw nb::python_error();
+    return Rational{static_cast<std::int64_t>(v)};
+  }
+  return Rational{mpz_from_int(value)};
+}
+
+/**
+ * Build the Rational `num / den` from two Python ints, exactly.
+ * Negative denominators are supported, and a zero denominator produces infinity or NaN.
+ * @param num numerator
+ * @param den denominator
+ * @return the Rational `num / den`
+ */
+Rational rational_from_ints(const nb::int_& num, const nb::int_& den) {
+  return rational_from_int(num) / rational_from_int(den);
+}
+
+/**
+ * Raise a Python OverflowError with the given message.
+ * @param msg error message
+ */
+[[noreturn]] void raise_overflow_error(const char* msg) {
+  PyErr_SetString(PyExc_OverflowError, msg);
+  throw nb::python_error();
+}
+
+/**
+ * Numerator of a finite Rational, as a GMP integer.
+ * @param r finite Rational
+ * @return the numerator
+ */
+mpz_class numerator(const Rational& r) {
+  if (r.is_rat32()) return mpz_class{r.num()};
+  return mpz_class{r.gmp_num()};
+}
+/**
+ * Denominator of a finite Rational, as a GMP integer.
+ * @param r finite Rational
+ * @return the denominator
+ */
+mpz_class denominator(const Rational& r) {
+  if (r.is_rat32()) return mpz_class{r.den()};
+  return mpz_class{r.gmp_den()};
+}
+
+/** Rounding modes for the integer conversions. */
+enum class Rounding { Floor, Ceil, Trunc };
+
+/**
+ * Round a Rational to a Python int, raising the same errors as `float` does for NaN and infinity.
+ * @param r Rational to round
+ * @param rounding rounding mode
+ * @return the rounded value
+ */
+nb::int_ round_to_int(const Rational& r, const Rounding rounding) {
+  if (r.is_nan()) throw nb::value_error("cannot convert NaN to integer");
+  if (!r.is_finite()) raise_overflow_error("cannot convert infinity to integer");
+  const mpz_class num = numerator(r), den = denominator(r);
+  mpz_class q;
+  switch (rounding) {
+    case Rounding::Floor:
+      mpz_fdiv_q(q.get_mpz_t(), num.get_mpz_t(), den.get_mpz_t());
+      break;
+    case Rounding::Ceil:
+      mpz_cdiv_q(q.get_mpz_t(), num.get_mpz_t(), den.get_mpz_t());
+      break;
+    case Rounding::Trunc:
+      mpz_tdiv_q(q.get_mpz_t(), num.get_mpz_t(), den.get_mpz_t());
+      break;
+  }
+  return int_from_mpz(q);
+}
+
+/**
+ * Hash a Rational consistently with Python's numeric hash,
+ * so that `hash(Rational(x)) == hash(x)` for any int, float or fractions.Fraction `x` with the same value.
+ * @see https://docs.python.org/3/library/stdtypes.html#hashing-of-numeric-types
+ * @param r Rational to hash
+ * @return the hash value
+ */
+Py_hash_t py_hash(const Rational& r) {
+  if (r.is_nan()) return 0;  // NaN is never equal to anything, so any value is consistent
+  if (r.is_infinity()) return py_hash_inf;
+  if (r.is_ninfinity()) return -py_hash_inf;
+
+  Py_hash_t result;
+  if (r.is_rat32() && r.den() == 1) {
+    result = r.num();  // |num| < 2^30 < modulus
+  } else {
+    mpz_class modulus;
+    mpz_import(modulus.get_mpz_t(), 1, -1, sizeof(py_hash_modulus), 0, 0, &py_hash_modulus);
+    const mpz_class num = numerator(r);
+    const mpz_class num_abs = abs(num);
+    mpz_class den_inv;
+    Py_hash_t h;
+    if (mpz_invert(den_inv.get_mpz_t(), denominator(r).get_mpz_t(), modulus.get_mpz_t()) == 0) {
+      h = py_hash_inf;  // The denominator is a multiple of the modulus
+    } else {
+      const mpz_class value = (num_abs % modulus) * den_inv % modulus;
+      std::uint64_t v = 0;
+      mpz_export(&v, nullptr, -1, sizeof(v), 0, 0, value.get_mpz_t());
+      h = static_cast<Py_hash_t>(v);
+    }
+    result = num < 0 ? -h : h;
+  }
+  return result == -1 ? -2 : result;
+}
+
+/**
+ * Compare two Rationals, raising a ValueError if any of them is NaN.
+ * @param a first Rational
+ * @param b second Rational
+ * @return the result of `a.compare(b)`
+ */
+int checked_compare(const Rational& a, const Rational& b) {
+  if (a.is_nan() || b.is_nan()) throw nb::value_error("cannot compare NaN");
+  return a.compare(b);
+}
+
+}  // namespace
+
 NB_MODULE(_lightrat, m) {
   nb::exception<lightrat::errors::numerical_error> numerical_error(m, "numerical_error", PyExc_ArithmeticError);
   nb::exception<lightrat::errors::nan_error> nan_error(m, "nan_error", numerical_error);
   nb::exception<lightrat::errors::infinity_error> infinity_error(m, "infinity_error", numerical_error);
+  nb::exception<lightrat::errors::conversion_error> conversion_error(m, "conversion_error", numerical_error);
   nb::exception<lightrat::errors::string_parsing_error> string_parsing_error(m, "string_parsing_error",
                                                                              PyExc_ValueError);
+
+  const nb::object hash_info = nb::module_::import_("sys").attr("hash_info");
+  py_hash_modulus = nb::cast<std::uint64_t>(hash_info.attr("modulus"));
+  py_hash_inf = nb::cast<Py_hash_t>(hash_info.attr("inf"));
 
   auto RationalClass = nb::class_<Rational>(m, "Rational");
 
@@ -58,45 +236,98 @@ NB_MODULE(_lightrat, m) {
       .def_static("ninfinity", &Rational::ninfinity)
       .def_static("nan", &Rational::nan)
       .def(nb::init<>())
-      .def(nb::init<std::int32_t>(), "num"_a)
-      .def(nb::init<std::int64_t, std::uint64_t>(), "num"_a, "den"_a)
-      .def(nb::init<std::int64_t>(), "num"_a)
-      .def(nb::init<std::uint32_t>(), "num"_a)
-      .def(nb::init<std::uint64_t>(), "num"_a)
+      // Python ints are converted exactly, whatever their size. Registered before the float overload
+      .def(
+          "__init__", [](Rational* self, const nb::int_& num) { new (self) Rational{rational_from_int(num)}; },
+          "num"_a)
+      .def(
+          "__init__",
+          [](Rational* self, const nb::int_& num, const nb::int_& den) {
+            new (self) Rational{rational_from_ints(num, den)};
+          },
+          "num"_a, "den"_a)
       .def(nb::init<double>(), "val"_a)
       .def(nb::init<const Rational&>(), "rat"_a)
       .def(nb::init<const std::string&>(), "s"_a)
+      // Arithmetic with Rationals
       .def(nb::self += nb::self, nb::rv_policy::none)
       .def(nb::self -= nb::self, nb::rv_policy::none)
       .def(nb::self *= nb::self, nb::rv_policy::none)
       .def(nb::self /= nb::self, nb::rv_policy::none)
-      .def(nb::self += float(), nb::rv_policy::none)
-      .def(nb::self -= float(), nb::rv_policy::none)
-      .def(nb::self *= float(), nb::rv_policy::none)
-      .def(nb::self /= float(), nb::rv_policy::none)
-      .def(nb::self += int(), nb::rv_policy::none)
-      .def(nb::self -= int(), nb::rv_policy::none)
-      .def(nb::self *= int(), nb::rv_policy::none)
-      .def(nb::self /= int(), nb::rv_policy::none)
-      .def(nb::self += std::string(), nb::rv_policy::none)
-      .def(nb::self -= std::string(), nb::rv_policy::none)
-      .def(nb::self *= std::string(), nb::rv_policy::none)
-      .def(nb::self /= std::string(), nb::rv_policy::none)
       .def(nb::self + nb::self)
       .def(nb::self - nb::self)
       .def(nb::self * nb::self)
       .def(nb::self / nb::self)
-      .ARITHMETIC_OVERLOADS(float())
-      .ARITHMETIC_OVERLOADS(int())
+      // Arithmetic with Python ints, converted exactly. Registered before the float overloads
+      .def(
+          "__iadd__", [](Rational& self, const nb::int_& o) -> Rational& { return self += rational_from_int(o); },
+          nb::is_operator(), nb::rv_policy::none)
+      .def(
+          "__isub__", [](Rational& self, const nb::int_& o) -> Rational& { return self -= rational_from_int(o); },
+          nb::is_operator(), nb::rv_policy::none)
+      .def(
+          "__imul__", [](Rational& self, const nb::int_& o) -> Rational& { return self *= rational_from_int(o); },
+          nb::is_operator(), nb::rv_policy::none)
+      .def(
+          "__itruediv__", [](Rational& self, const nb::int_& o) -> Rational& { return self /= rational_from_int(o); },
+          nb::is_operator(), nb::rv_policy::none)
+      .def(
+          "__add__", [](const Rational& self, const nb::int_& o) { return self + rational_from_int(o); },
+          nb::is_operator())
+      .def(
+          "__sub__", [](const Rational& self, const nb::int_& o) { return self - rational_from_int(o); },
+          nb::is_operator())
+      .def(
+          "__mul__", [](const Rational& self, const nb::int_& o) { return self * rational_from_int(o); },
+          nb::is_operator())
+      .def(
+          "__truediv__", [](const Rational& self, const nb::int_& o) { return self / rational_from_int(o); },
+          nb::is_operator())
+      .def(
+          "__radd__", [](const Rational& self, const nb::int_& o) { return rational_from_int(o) + self; },
+          nb::is_operator())
+      .def(
+          "__rsub__", [](const Rational& self, const nb::int_& o) { return rational_from_int(o) - self; },
+          nb::is_operator())
+      .def(
+          "__rmul__", [](const Rational& self, const nb::int_& o) { return rational_from_int(o) * self; },
+          nb::is_operator())
+      .def(
+          "__rtruediv__", [](const Rational& self, const nb::int_& o) { return rational_from_int(o) / self; },
+          nb::is_operator())
+      // Arithmetic with Python floats and strings
+      .INPLACE_OVERLOADS(double())
+      .INPLACE_OVERLOADS(std::string())
+      .ARITHMETIC_OVERLOADS(double())
       .ARITHMETIC_OVERLOADS(std::string())
+      // Comparisons with Rationals
       .def(nb::self == nb::self)
       .def(nb::self != nb::self)
       .def(nb::self <= nb::self)
       .def(nb::self < nb::self)
       .def(nb::self > nb::self)
       .def(nb::self >= nb::self)
-      .COMPARE_OVERLOADS(float())
-      .COMPARE_OVERLOADS(int())
+      // Comparisons with Python ints, converted exactly. Python reflects them when the int is on the left
+      .def(
+          "__eq__", [](const Rational& self, const nb::int_& o) { return self == rational_from_int(o); },
+          nb::is_operator())
+      .def(
+          "__ne__", [](const Rational& self, const nb::int_& o) { return self != rational_from_int(o); },
+          nb::is_operator())
+      .def(
+          "__lt__", [](const Rational& self, const nb::int_& o) { return self < rational_from_int(o); },
+          nb::is_operator())
+      .def(
+          "__le__", [](const Rational& self, const nb::int_& o) { return self <= rational_from_int(o); },
+          nb::is_operator())
+      .def(
+          "__gt__", [](const Rational& self, const nb::int_& o) { return self > rational_from_int(o); },
+          nb::is_operator())
+      .def(
+          "__ge__", [](const Rational& self, const nb::int_& o) { return self >= rational_from_int(o); },
+          nb::is_operator())
+      // Comparisons with Python floats and strings
+      .COMPARE_OVERLOADS(double())
       .COMPARE_OVERLOADS(std::string())
       .def(-nb::self)
       .def(+nb::self)
@@ -115,16 +346,39 @@ NB_MODULE(_lightrat, m) {
       .def_prop_ro("is_finite", &Rational::is_finite)
       .def_prop_ro("is_rat32", &Rational::is_rat32)
       .def_prop_ro("is_ratgmp", &Rational::is_ratgmp)
-      .def_prop_ro("num", &Rational::num)
-      .def_prop_ro("den", &Rational::den)
+      .def_prop_ro(
+          "num",
+          [](const Rational& self) {
+            if (!self.is_finite()) throw nb::value_error("a non-finite Rational has no numerator");
+            return int_from_mpz(numerator(self));
+          },
+          "Numerator of the canonical form of the value. Available for any finite value.")
+      .def_prop_ro(
+          "den",
+          [](const Rational& self) {
+            if (!self.is_finite()) throw nb::value_error("a non-finite Rational has no denominator");
+            return int_from_mpz(denominator(self));
+          },
+          "Denominator of the canonical form of the value, always positive. Available for any finite value.")
       .def_prop_ro("size", &Rational::size)
-      .def("set", nb::overload_cast<std::int32_t, std::uint32_t>(&Rational::set), "num"_a, "den"_a, nb::rv_policy::none)
-      .def("set", nb::overload_cast<std::int64_t, std::uint64_t>(&Rational::set), "num"_a, "den"_a, nb::rv_policy::none)
-      .def("set", nb::overload_cast<std::int32_t>(&Rational::operator=), "num"_a, nb::rv_policy::none)
-      .def("set", nb::overload_cast<std::int64_t>(&Rational::operator=), "num"_a, nb::rv_policy::none)
-      .def("set", nb::overload_cast<double>(&Rational::operator=), "val"_a, nb::rv_policy::none)
-      .def("set", nb::overload_cast<const std::string&>(&Rational::operator=), "s"_a, nb::rv_policy::none)
-      .def("set", nb::overload_cast<const Rational&>(&Rational::operator=), "rat"_a, nb::rv_policy::none)
+      .def(
+          "set",
+          [](Rational& self, const nb::int_& num, const nb::int_& den) -> Rational& {
+            return self = rational_from_ints(num, den);
+          },
+          "num"_a, "den"_a, nb::rv_policy::none)
+      .def(
+          "set", [](Rational& self, const nb::int_& num) -> Rational& { return self = rational_from_int(num); },
+          "num"_a, nb::rv_policy::none)
+      .def(
+          "set", [](Rational& self, const double val) -> Rational& { return self = val; }, "val"_a,
+          nb::rv_policy::none)
+      .def(
+          "set", [](Rational& self, const std::string& s) -> Rational& { return self = s; }, "s"_a,
+          nb::rv_policy::none)
+      .def(
+          "set", [](Rational& self, const Rational& rat) -> Rational& { return self = rat; }, "rat"_a,
+          nb::rv_policy::none)
       .def("set_infinity", &Rational::set_infinity, nb::rv_policy::none)
       .def("set_ninfinity", &Rational::set_ninfinity, nb::rv_policy::none)
       .def("set_nan", &Rational::set_nan, nb::rv_policy::none)
@@ -133,9 +387,14 @@ NB_MODULE(_lightrat, m) {
       .def("set_one", &Rational::set_one, nb::rv_policy::none)
       .def("set_minus_one", &Rational::set_minus_one, nb::rv_policy::none)
       .def("str", &Rational::str)
-      .def("compare", &Rational::compare<const Rational&>, "other"_a)
-      .def("compare", &Rational::compare<std::int64_t>, "other"_a)
-      .def("compare", &Rational::compare<double>, "other"_a)
+      .def("compare", &checked_compare, "other"_a)
+      .def(
+          "compare",
+          [](const Rational& self, const nb::int_& o) { return checked_compare(self, rational_from_int(o)); },
+          "other"_a)
+      .def(
+          "compare", [](const Rational& self, const double o) { return checked_compare(self, Rational{o}); },
+          "other"_a)
       .def("swap", &Rational::swap, "other"_a)
       .def("invert", &Rational::invert, nb::rv_policy::none)
       .def("negate", &Rational::negate, nb::rv_policy::none)
@@ -143,12 +402,14 @@ NB_MODULE(_lightrat, m) {
       .def("inverted", &Rational::inverted)
       .def("negated", &Rational::negated)
       .def("absed", &Rational::absed)
-      .def("__hash__", &Rational::hash)
+      .def("__hash__", &py_hash)
       .def("__abs__", &Rational::absed)
-      .def("__floor__", [](const Rational& self) { return static_cast<std::int64_t>(self); })
+      .def("__floor__", [](const Rational& self) { return round_to_int(self, Rounding::Floor); })
+      .def("__ceil__", [](const Rational& self) { return round_to_int(self, Rounding::Ceil); })
+      .def("__trunc__", [](const Rational& self) { return round_to_int(self, Rounding::Trunc); })
+      .def("__int__", [](const Rational& self) { return round_to_int(self, Rounding::Trunc); })
       .def("__len__", &Rational::size)
       .def("__bool__", [](const Rational& self) { return static_cast<bool>(self); })
-      .def("__int__", [](const Rational& self) { return static_cast<std::int64_t>(self); })
       .def("__float__", [](const Rational& self) { return static_cast<double>(self); })
       .def("__str__", &Rational::str)
       .def("__repr__", &Rational::str)
