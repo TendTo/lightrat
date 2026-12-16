@@ -1,0 +1,121 @@
+# Installation
+
+## Python
+
+Pre-built wheels for Python 3.10 or later are published on [PyPI](https://pypi.org/project/lightrat/) for Linux, macOS and Windows:
+
+```bash
+pip install lightrat
+# or
+uv add lightrat
+```
+
+Check the installation with `python3 -m lightrat` (`py -m lightrat` on Windows).
+
+If no wheel matches your platform, pip builds the package from source, which requires [Bazel](https://bazel.build/) on the `PATH` and may take a while.
+The build can be tuned with environment variables:
+
+| Variable | Effect |
+| --- | --- |
+| `LIGHTRAT_BAZEL_DISK_CACHE` | Bazel disk cache used by the build. Defaults to `~/.cache/bazel-lightrat-disk-cache-py` |
+| `LIGHTRAT_BAZEL_SHUTDOWN` | If set, shut the Bazel server down after the build |
+
+The Python bindings always use `lightrat::Rational<>`, with infinity and NaN enabled.
+
+## C++ with Bazel
+
+Add lightrat to your `MODULE.bazel`:
+
+```bzl
+bazel_dep(name = "lightrat", version = "0.0.3")
+```
+
+and add `@lightrat//lightrat` to the `deps` of your target, then include `<lightrat/lightrat.hpp>`.
+See the [examples](https://github.com/TendTo/lightrat/tree/main/examples) for a complete project, including how to depend on a commit or a local path instead of the registry.
+
+## C++ outside Bazel
+
+Install the headers and libraries into a folder of your choice:
+
+```bash
+git clone https://github.com/TendTo/lightrat.git
+cd lightrat
+# Linux / macOS
+bazel run //lightrat:install -- --destdir=$(pwd)/build
+# Windows (PowerShell or cmd)
+bazel run //lightrat:install -- --destdir=%cd%\build
+```
+
+This produces:
+
+- `include/lightrat/*.h`: the headers. Include `<lightrat/lightrat.hpp>` from C++ or `<lightrat/lightrat.h>` from C.
+- `lib/liblightrat.a` and `lib/liblightrat.so` (`.dylib` on macOS, `lightrat.lib` and `lightrat.dll` on Windows).
+
+Both libraries already contain GMP, so there is no need to link it separately.
+However, the headers include `gmp.h` and `gmpxx.h`, so the GMP development headers must be installed
+(e.g., `libgmp-dev` on Debian and Ubuntu, `gmp` on Homebrew).
+Linking your own copy of GMP as well is fine.
+
+```bash
+# Static library: the program has no runtime dependency on lightrat
+g++ -std=c++20 -Ibuild/include main.cpp build/lib/liblightrat.a -o example
+./example
+
+# Shared library: the loader must be able to find it at runtime
+g++ -std=c++20 -Ibuild/include main.cpp -Lbuild/lib -llightrat -o example
+LD_LIBRARY_PATH=build/lib ./example   # DYLD_LIBRARY_PATH on macOS
+```
+
+Replace `g++` with `clang++` to use Clang. A compiler with C++20 support is required.
+
+## Build options
+
+The library is configured with the following Bazel flags.
+Pass them on the command line, e.g., `bazel build //lightrat --//tools:enable_nan=False`.
+From a module that depends on lightrat, prefix them with the repository name: `--@lightrat//tools:enable_nan=False`.
+
+| Flag | Default | Effect |
+| --- | --- | --- |
+| `enable_infinity` | `True` | Defines `LIGHTRAT_INFINITY`. When disabled, the C API uses a Rational without infinity |
+| `enable_nan` | `True` | Defines `LIGHTRAT_NAN`. When disabled, the C API uses a Rational without NaN |
+| `enable_explicit_constructor` | `True` | Sets `LIGHTRAT_EXPLICIT_CONSTRUCTOR` to `explicit`, or to nothing to allow implicit conversions to Rational |
+| `enable_explicit_cast` | `True` | Sets `LIGHTRAT_EXPLICIT_CAST` to `explicit`, or to nothing to allow implicit conversions from Rational |
+| `enable_thread_safe` | `True` | Defines `LIGHTRAT_THREAD_SAFE`, which guards the internal store of GMP values with a mutex. Always enabled for free-threaded Python |
+| `enable_static_build` | `False` | Link every target statically, including the C++ runtime |
+| `enable_dynamic_build` | `False` | Link the targets dynamically |
+| `enable_python_build` | `False` | Build the Python bindings. Prefer `--config=py` |
+
+In C++, the `Infinity` and `NaN` template parameters of `lightrat::Rational` are chosen independently of these flags:
+`lightrat::Rational<false, false>` is always available.
+`LIGHTRAT_INFINITY`, `LIGHTRAT_NAN` and `LIGHTRAT_THREAD_SAFE` only affect how the library itself is compiled.
+
+When using the installed headers outside Bazel, define `LIGHTRAT_EXPLICIT_CONSTRUCTOR` and `LIGHTRAT_EXPLICIT_CAST` before including them to change their default, `explicit`:
+
+```bash
+g++ -std=c++20 -DLIGHTRAT_EXPLICIT_CONSTRUCTOR= -DLIGHTRAT_EXPLICIT_CAST= -Ibuild/include main.cpp build/lib/liblightrat.a
+```
+
+The repository also defines some configurations in `.bazelrc`:
+
+| Configuration | Purpose |
+| --- | --- |
+| `--config=dbg` | Debug build |
+| `--config=opt` | Optimized build with `-O3` |
+| `--config=bench` | Optimized static build for the benchmarks |
+| `--config=py` | Build the Python bindings |
+| `--config=msan` | AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer (GCC, Clang) |
+| `--config=tsan` | ThreadSanitizer. Requires ASLR to be disabled, e.g., with `--run_under="setarch x86_64 -R"` |
+| `--config=dwyu` | Check that every target declares the dependencies it includes |
+
+## Endianness
+
+The compact representation stores the denominator in the same bytes as the tag bit of the GMP pointer,
+so the order of the numerator and denominator in `lightrat_32_s` depends on the platform.
+
+- **Little-endian** (x86, ARM64 and every MSVC target): nothing to do.
+- **Big-endian with GCC, Clang or a compatible compiler**: detected automatically through `__BYTE_ORDER__`.
+- **Big-endian with any other compiler**: define `LIGHTRAT_WORDS_BIGENDIAN`, both when building the library
+  and when compiling code that includes its headers, since it changes the layout of `lightrat_t`.
+
+If the layout is wrong, for example because `LIGHTRAT_WORDS_BIGENDIAN` is defined on a little-endian platform,
+the library fails to compile with a static assertion instead of producing wrong results.

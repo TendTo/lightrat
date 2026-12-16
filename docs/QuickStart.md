@@ -104,16 +104,16 @@ int main() {
 }
 ```
 
-Compile and run the resulting binary
+Compile and run the resulting binary.
+The GMP development headers must be installed, but GMP itself is already contained in the library.
 
 ```bash
-# gcc
-g++ -std=c++20 -Ibuild/include main.cpp -Lbuild/lib -llightrat -o example
-./example
-# clang
-clang++ -std=c++20 -Ibuild/include main.cpp -Lbuild/lib -llightrat -o example
+# Replace g++ with clang++ to use Clang
+g++ -std=c++20 -Ibuild/include main.cpp build/lib/liblightrat.a -o example
 ./example
 ```
+
+See the [installation guide](Installation.md) for linking the shared library, Bazel projects and the available build options.
 
 ## Working with special values and predicates
 
