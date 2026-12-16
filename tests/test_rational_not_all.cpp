@@ -119,12 +119,12 @@ TEST(TestRational, StringConstructorMatchesStringRepresentation) {
 }
 
 TEST(TestRational, StringParsingFailures) {
-  EXPECT_EXIT(Rational{"1/0"}, ExitedWithError, "");
-  EXPECT_EXIT(Rational{"-1/0"}, ExitedWithError, "");
+  EXPECT_THROW(Rational{"1/0"}, infinity_error);
+  EXPECT_THROW(Rational{"-1/0"}, infinity_error);
   EXPECT_THROW(Rational{"inf"}, string_parsing_error);
   EXPECT_THROW(Rational{"-inf"}, string_parsing_error);
   EXPECT_THROW(Rational{"nan"}, string_parsing_error);
-  EXPECT_EXIT(Rational{"0/0"}, ExitedWithError, "");
+  EXPECT_THROW(Rational{"0/0"}, nan_error);
 }
 
 TEST(TestRationalNotAll, ConstructsNotNormalizedValues) {

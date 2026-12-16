@@ -128,8 +128,9 @@ TEST(TestRational, StringConstructorMatchesStringRepresentation) {
 }
 
 TEST(TestRational, StringParsingFailures) {
-  EXPECT_EXIT(Rational{"1/0"}, ExitedWithError, "");
-  EXPECT_EXIT(Rational{"-1/0"}, ExitedWithError, "");
+  EXPECT_THROW(Rational{"1/0"}, infinity_error);
+  EXPECT_THROW(Rational{"-1/0"}, infinity_error);
+  EXPECT_TRUE(Rational{"0/0"}.is_nan());
   EXPECT_TRUE(Rational{"inf"}.is_nan());
   EXPECT_TRUE(Rational{"-inf"}.is_nan());
 }

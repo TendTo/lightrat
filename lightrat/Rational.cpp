@@ -20,7 +20,6 @@ namespace lightrat {
 
 /* The test for unicity in the denominator occurs frequently. The denominator is one if it is 2 :-) */
 constexpr int ONE_DEN = 0x2;
-/* Number of rationals in a block */
 constexpr int INF_DEN = 0;
 constexpr int INF_NUM = 1;
 constexpr int NINF_NUM = -1;
@@ -39,8 +38,9 @@ void mpq_set_i64(mpq_ptr q, const std::int64_t num, const std::uint64_t den) {
     mpq_set_si(q, static_cast<long>(num), static_cast<unsigned long>(den));             // NOLINT(runtime/int)
   } else {
     mpz_ptr num_q = mpq_numref(q);
-    const std::int64_t abs_num = std::abs(num);
-    mpz_import(num_q, 1, 1, sizeof(num), 0, 0, &abs_num);
+    // Compute the magnitude in unsigned arithmetic, so that INT64_MIN does not overflow
+    const std::uint64_t abs_num = num < 0 ? 0 - static_cast<std::uint64_t>(num) : static_cast<std::uint64_t>(num);
+    mpz_import(num_q, 1, 1, sizeof(abs_num), 0, 0, &abs_num);
     if (num < 0) mpz_neg(num_q, num_q);
     mpz_import(mpq_denref(q), 1, 1, sizeof(den), 0, 0, &den);
   }
@@ -172,6 +172,48 @@ void mpq_div_si(mpq_t q, const long num, unsigned long den) {  // NOLINT(runtime
   }
 }
 
+/**
+ * Convert an integer, given as a sign and a magnitude, to the integral type `T`.
+ * @tparam T integral type to convert to
+ * @param negative whether the integer is negative
+ * @param magnitude absolute value of the integer
+ * @return the integer converted to `T`
+ * @throw errors::conversion_error if the integer does not fit in `T`
+ */
+template <class T>
+T integer_from_magnitude(const bool negative, const std::uint64_t magnitude) {
+  if (!negative || magnitude == 0) {
+    if (magnitude > static_cast<std::uint64_t>(std::numeric_limits<T>::max())) throw errors::conversion_error();
+    return static_cast<T>(magnitude);
+  }
+  if constexpr (std::is_unsigned_v<T>) {
+    throw errors::conversion_error();
+  } else {
+    // -min() computed in unsigned arithmetic to avoid overflowing T
+    if (magnitude > 0 - static_cast<std::uint64_t>(std::numeric_limits<T>::min())) throw errors::conversion_error();
+    return static_cast<T>(0 - magnitude);  // Modular conversion, well defined since C++20
+  }
+}
+
+/**
+ * Truncate the GMP rational towards zero and return its sign and magnitude.
+ * @param q GMP rational to truncate
+ * @param[out] negative whether the truncated value is negative
+ * @param[out] magnitude absolute value of the truncated value
+ * @return true if the magnitude fits in 64 bits
+ * @return false if the magnitude does not fit in 64 bits
+ */
+bool truncate_to_magnitude(mpq_srcptr q, bool& negative, std::uint64_t& magnitude) {
+  mpz_class z;
+  mpz_tdiv_q(z.get_mpz_t(), mpq_numref(q), mpq_denref(q));
+  negative = mpz_sgn(z.get_mpz_t()) < 0;
+  mpz_abs(z.get_mpz_t(), z.get_mpz_t());
+  if (mpz_sizeinbase(z.get_mpz_t(), 2) > 64) return false;
+  magnitude = 0;
+  mpz_export(&magnitude, nullptr, -1, sizeof(magnitude), 0, 0, z.get_mpz_t());
+  return true;
+}
+
 }  // namespace
 
 template <bool Infinity, bool NaN>
@@ -288,7 +330,9 @@ Rational<Infinity, NaN>& Rational<Infinity, NaN>::operator=(const char* const st
       return *this = Rational::infinity();
     }
   }
-  mpq_ptr q = ensure_gmp();
+  // Parse into a temporary, so that *this is left untouched if parsing fails or an exception is thrown
+  mpq_class parsed;
+  mpq_ptr q = parsed.get_mpq_t();
   if (0 != mpq_set_str(q, str, 10)) {
     if constexpr (NaN) {
       return *this = Rational::nan();
@@ -296,22 +340,13 @@ Rational<Infinity, NaN>& Rational<Infinity, NaN>::operator=(const char* const st
       throw errors::string_parsing_error(str);
     }
   }
-  if constexpr (Infinity) {  // Handle special cases for infinity and NaN if the template parameter allows it
-    if (mpz_sgn(mpq_numref(q)) > 0 && mpz_sgn(mpq_denref(q)) == 0) {
-      return *this = Rational::infinity();
-    }
-    if (mpz_sgn(mpq_numref(q)) < 0 && mpz_sgn(mpq_denref(q)) == 0) {
-      return *this = Rational::ninfinity();
-    }
-  }
-  if constexpr (NaN) {  // Handle special case for NaN if the template parameter allows it
-    if (mpz_sgn(mpq_numref(q)) == 0 && mpz_sgn(mpq_denref(q)) == 0) {
-      return *this = Rational::nan();
-    }
+  if (mpz_sgn(mpq_denref(q)) == 0) {
+    // Division by zero: produce the corresponding sentinel, or throw if it is not enabled
+    const int sign = mpz_sgn(mpq_numref(q));
+    return *this = sign > 0 ? Rational::infinity() : sign < 0 ? Rational::ninfinity() : Rational::nan();
   }
   mpq_canonicalize(q);
-  normalize();
-  return *this;
+  return *this = static_cast<mpq_srcptr>(q);
 }
 template <bool Infinity, bool NaN>
 Rational<Infinity, NaN>& Rational<Infinity, NaN>::operator=(const std::int32_t num) {
@@ -477,9 +512,11 @@ Rational<Infinity, NaN>& Rational<Infinity, NaN>::operator+=(const Rational& r2)
     mpq_ptr q1 = get_gmp();
     mpq_ptr q2 = r2.get_gmp();
     mpq_add(q1, q1, q2);
+    normalize();
   } else if (is_ratgmp()) {
     mpq_ptr q1 = get_gmp();
     mpq_add_si(q1, r2.num(), r2.den());
+    normalize();
   } else {
     const std::uint64_t d = den() * static_cast<std::uint64_t>(r2.den());
     const std::int64_t n = den() * static_cast<std::int64_t>(r2.num()) + r2.den() * static_cast<std::int64_t>(num());
@@ -508,9 +545,11 @@ Rational<Infinity, NaN>& Rational<Infinity, NaN>::operator-=(const Rational& r2)
     mpq_ptr q1 = get_gmp();
     mpq_ptr q2 = r2.get_gmp();
     mpq_sub(q1, q1, q2);
+    normalize();
   } else if (is_ratgmp()) {
     mpq_ptr q1 = get_gmp();
     mpq_sub_si(q1, r2.num(), r2.den());
+    normalize();
   } else {
     const std::uint64_t d = den() * static_cast<std::uint64_t>(r2.den());
     const std::int64_t n = r2.den() * static_cast<std::int64_t>(num()) - den() * static_cast<std::int64_t>(r2.num());
@@ -520,6 +559,7 @@ Rational<Infinity, NaN>& Rational<Infinity, NaN>::operator-=(const Rational& r2)
 }
 template <bool Infinity, bool NaN>
 Rational<Infinity, NaN>& Rational<Infinity, NaN>::operator*=(const Rational& r2) {
+  if (nan_in_op(r2)) return *this = nan();
   if (!is_finite()) {
     if (r2.is_zero()) return *this = nan();
     return r2.is_pos() ? *this : this->negate();
@@ -549,9 +589,11 @@ Rational<Infinity, NaN>& Rational<Infinity, NaN>::operator*=(const Rational& r2)
     mpq_ptr q1 = get_gmp();
     mpq_ptr q2 = r2.get_gmp();
     mpq_mul(q1, q1, q2);
+    normalize();
   } else if (is_ratgmp()) {
     mpq_ptr q1 = get_gmp();
     mpq_mul_si(q1, r2.num(), r2.den());
+    normalize();
   } else {
     const std::uint64_t d = den() * static_cast<std::uint64_t>(r2.den());
     const std::int64_t n = num() * static_cast<std::int64_t>(r2.num());
@@ -577,9 +619,11 @@ Rational<Infinity, NaN>& Rational<Infinity, NaN>::operator/=(const Rational& r2)
     mpq_ptr q1 = get_gmp();
     mpq_ptr q2 = r2.get_gmp();
     mpq_div(q1, q1, q2);
+    normalize();
   } else if (is_ratgmp()) {
     mpq_ptr q1 = get_gmp();
     mpq_div_si(q1, r2.num(), r2.den());
+    normalize();
   } else if (r2.num() > 0) {
     const std::uint64_t d = den() * static_cast<std::uint64_t>(r2.num());
     const std::int64_t n = num() * static_cast<std::int64_t>(r2.den());
@@ -698,7 +742,7 @@ Rational<Infinity, NaN>& Rational<Infinity, NaN>::set(std::int32_t num, std::uin
     abs_a = static_cast<std::uint32_t>(num);
     a_positive = true;
   } else {
-    abs_a = static_cast<std::uint32_t>(-num);  // Note: this works even when a = -2^31
+    abs_a = 0 - static_cast<std::uint32_t>(num);  // Unsigned negation: this works even when a = -2^31
     a_positive = false;
   }
 
@@ -766,7 +810,8 @@ Rational<Infinity, NaN>& Rational<Infinity, NaN>::set(std::int32_t num, std::uin
   // abs_a and b are mutually prime and positive
 
   // restore a
-  num = a_positive ? static_cast<std::int32_t>(abs_a) : -static_cast<std::int32_t>(abs_a);
+  // Modular conversion (well defined since C++20), so that abs_a = 2^31 correctly maps back to -2^31
+  num = static_cast<std::int32_t>(a_positive ? abs_a : 0 - abs_a);
 
   // assign to r
   if (abs_a <= MAX_NUMERATOR && den <= MAX_DENOMINATOR) {
@@ -801,7 +846,7 @@ Rational<Infinity, NaN>& Rational<Infinity, NaN>::set(std::int64_t num, std::uin
     abs_a = static_cast<std::uint64_t>(num);
     a_positive = true;
   } else {
-    abs_a = static_cast<std::uint64_t>(-num);  // Note: this works even when a = -2^63
+    abs_a = 0 - static_cast<std::uint64_t>(num);  // Unsigned negation: this works even when a = -2^63
     a_positive = false;
   }
 
@@ -868,7 +913,8 @@ Rational<Infinity, NaN>& Rational<Infinity, NaN>::set(std::int64_t num, std::uin
   // abs_a and b are mutually prime and positive
 
   // restore a
-  num = a_positive ? static_cast<std::int64_t>(abs_a) : -static_cast<std::int64_t>(abs_a);
+  // Modular conversion (well defined since C++20), so that abs_a = 2^63 correctly maps back to -2^63
+  num = static_cast<std::int64_t>(a_positive ? abs_a : 0 - abs_a);
 
   // assign to r
   if (abs_a <= MAX_NUMERATOR && den <= MAX_DENOMINATOR) {
@@ -903,6 +949,27 @@ Rational<Infinity, NaN>& Rational<Infinity, NaN>::set(const mpz_t num, const mpz
 template <bool Infinity, bool NaN>
 Rational<Infinity, NaN>& Rational<Infinity, NaN>::set(const mpz_class& num, const mpz_class& den) {
   return set(num.get_mpz_t(), den.get_mpz_t());
+}
+template <bool Infinity, bool NaN>
+Rational<Infinity, NaN>& Rational<Infinity, NaN>::set_magnitude(const bool num_negative, const std::uint64_t num_abs,
+                                                                const bool den_negative, const std::uint64_t den_abs) {
+  if (den_abs == 0) {
+    if (num_abs == 0) return *this = nan();
+    return *this = num_negative ? ninfinity() : infinity();
+  }
+  const bool negative = num_abs != 0 && num_negative != den_negative;
+  constexpr auto max_int64 = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+  if (num_abs <= max_int64 || (negative && num_abs == max_int64 + 1)) {
+    // Modular conversion (well defined since C++20), so that num_abs = 2^63 correctly maps to -2^63
+    return set(static_cast<std::int64_t>(negative ? 0 - num_abs : num_abs), den_abs);
+  }
+  // The numerator does not fit in an int64_t: let GMP reduce the fraction
+  mpq_ptr q = ensure_gmp();
+  mpq_set_u64(q, num_abs, den_abs);
+  mpq_canonicalize(q);
+  if (negative) mpq_neg(q, q);
+  normalize();
+  return *this;
 }
 
 template <bool Infinity, bool NaN>
@@ -967,34 +1034,43 @@ Rational<Infinity, NaN>::operator double() const {
 }
 template <bool Infinity, bool NaN>
 Rational<Infinity, NaN>::operator long double() const {
-  if (is_rat32() && den() == 1) return static_cast<long double>(num());
-  return static_cast<double>(*this);
+  if (!is_finite() || is_ratgmp()) return static_cast<double>(*this);
+  return static_cast<long double>(num()) / static_cast<long double>(den());
+}
+template <bool Infinity, bool NaN>
+template <class T>
+T Rational<Infinity, NaN>::to_integer() const {
+  if (!is_finite()) throw errors::conversion_error("Cannot convert a non-finite Rational to an integer.");
+  if (is_rat32()) {
+    const std::int32_t n = num();
+    // Truncation towards zero
+    const std::uint32_t magnitude = (n < 0 ? 0 - static_cast<std::uint32_t>(n) : static_cast<std::uint32_t>(n)) / den();
+    return integer_from_magnitude<T>(n < 0, magnitude);
+  }
+  bool negative;
+  std::uint64_t magnitude;
+  if (!truncate_to_magnitude(get_gmp(), negative, magnitude)) throw errors::conversion_error();
+  return integer_from_magnitude<T>(negative, magnitude);
 }
 template <bool Infinity, bool NaN>
 Rational<Infinity, NaN>::operator std::int32_t() const {
-  if (is_rat32() && den() == 1) return static_cast<std::int32_t>(num());
-  return static_cast<std::int32_t>(static_cast<double>(*this));
+  return to_integer<std::int32_t>();
 }
 template <bool Infinity, bool NaN>
 Rational<Infinity, NaN>::operator std::uint32_t() const {
-  if (is_rat32() && den() == 1) return static_cast<std::uint32_t>(num());
-  return static_cast<std::uint32_t>(static_cast<double>(*this));
+  return to_integer<std::uint32_t>();
 }
 template <bool Infinity, bool NaN>
 Rational<Infinity, NaN>::operator std::int64_t() const {
-  if (is_rat32() && den() == 1) return static_cast<std::int64_t>(num());
-  return static_cast<std::int64_t>(static_cast<double>(*this));
+  return to_integer<std::int64_t>();
 }
 template <bool Infinity, bool NaN>
 Rational<Infinity, NaN>::operator std::uint64_t() const {
-  if (is_rat32() && den() == 1) return static_cast<std::uint64_t>(num());
-  return static_cast<std::uint64_t>(static_cast<double>(*this));
+  return to_integer<std::uint64_t>();
 }
 template <bool Infinity, bool NaN>
 Rational<Infinity, NaN>::operator mpq_class() const {
-  if (is_nan()) return mpq_class{std::numeric_limits<double>::quiet_NaN()};
-  if (is_ninfinity()) return mpq_class{-std::numeric_limits<double>::infinity()};
-  if (is_infinity()) return mpq_class{std::numeric_limits<double>::infinity()};
+  if (!is_finite()) throw errors::conversion_error("Cannot convert a non-finite Rational to a GMP rational.");
   return is_rat32() ? mpq_class{num(), den()} : mpq_class{get_gmp()};
 }
 
@@ -1007,8 +1083,12 @@ std::string Rational<Infinity, NaN>::str() const {
     assert(den() != 0);
     return den() != 1 ? std::to_string(num()) + "/" + std::to_string(den()) : std::to_string(num());
   }
-  const auto& q = reinterpret_cast<const mpq_class&>(*get_gmp());
-  return q.get_str();
+  mpq_srcptr q = get_gmp();
+  // Upper bound on the length: digits of numerator and denominator, sign, '/' and null terminator
+  std::string out(mpz_sizeinbase(mpq_numref(q), 10) + mpz_sizeinbase(mpq_denref(q), 10) + 3, '\0');
+  mpq_get_str(out.data(), 10, q);
+  out.resize(std::char_traits<char>::length(out.c_str()));
+  return out;
 }
 
 template <bool Infinity, bool NaN>
@@ -1095,7 +1175,7 @@ int Rational<Infinity, NaN>::compare(const mpq_t q) const {
 
 template <bool Infinity, bool NaN>
 std::size_t Rational<Infinity, NaN>::hash() const noexcept {
-  if (is_rat32()) return std::hash<std::pair<std::int32_t, std::uint32_t>>{}(u.s.num, u.s.den);
+  if (is_rat32()) return hash_int_pair(u.s.num, u.s.den);
   assert(is_ratgmp());
   return std::hash<mpq_t>{}(get_gmp());
 }

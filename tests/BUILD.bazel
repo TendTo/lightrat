@@ -48,6 +48,16 @@ lightrat_cc_googletest(
 )
 
 lightrat_cc_googletest(
+    name = "test_rational_regressions",
+    tags = ["rational"],
+    deps = [
+        "//lightrat:errors",
+        "//lightrat:hash",
+        "//lightrat:rational",
+    ],
+)
+
+lightrat_cc_googletest(
     name = "test_lightrat",
     tags = ["rational"],
     deps = ["//lightrat:rational"],

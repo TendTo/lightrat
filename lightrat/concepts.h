@@ -8,6 +8,7 @@
 #pragma once
 
 #include <concepts>
+#include <type_traits>
 
 /**
  * @namespace lightrat::concepts
@@ -17,19 +18,19 @@
 namespace lightrat::concepts {
 
 /**
- * Ensure the type `T` is not the types `U`.
+ * Ensure the type `T`, ignoring references and cv-qualifiers, is not the type `U`.
  * @code
  * template <is_not<int> T>
- * void foo(T t); // T can cannot be int
+ * void foo(T t); // T cannot be int
  * @endcode
  * @tparam T type to check
- * @tparam U any number of types to check against
+ * @tparam U type to check against
  */
 template <class T, class U>
-concept is_not = !std::same_as<std::remove_reference_t<T>, U>;
+concept is_not = !std::same_as<std::remove_cvref_t<T>, U>;
 
 /**
- * Ensure the type `T` is any of the types `U`.
+ * Ensure the type `T`, ignoring references and cv-qualifiers, is any of the types `U`.
  * @code
  * template <is_any_of<int, float, bool> T>
  * void foo(T t); // T can be either int, float or bool
@@ -38,7 +39,7 @@ concept is_not = !std::same_as<std::remove_reference_t<T>, U>;
  * @tparam U any number of types to check against
  */
 template <class T, class... U>
-concept is_any_of = (std::same_as<std::remove_reference_t<T>, U> || ...);
+concept is_any_of = (std::same_as<std::remove_cvref_t<T>, U> || ...);
 
 /**
  * Ensure the type `T` is not any of the types `U`.

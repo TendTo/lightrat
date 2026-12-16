@@ -10,9 +10,11 @@
 #include <gmpxx.h>
 
 #include <cassert>
+#include <concepts>
 #include <cstdint>
 #include <iosfwd>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include "lightrat/concepts.h"
@@ -27,22 +29,60 @@
 
 namespace lightrat {
 
+namespace detail {
+/** Integral types, other than `bool`, that fit in 64 bits. */
+template <class T>
+concept small_integer = std::integral<T> && !std::same_as<std::remove_cv_t<T>, bool> && sizeof(T) <= 8;
+/**
+ * Check whether an integer is negative, without triggering warnings for unsigned types.
+ * @param value integer to check
+ * @return true if `value < 0`
+ */
+template <small_integer T>
+constexpr bool is_negative(const T value) {
+  if constexpr (std::is_signed_v<T>) {
+    return value < 0;
+  } else {
+    return false;
+  }
+}
+/**
+ * Compute the absolute value of an integer as an unsigned 64-bit value.
+ * It is well defined for the minimum value of signed types.
+ * @param value integer
+ * @return the absolute value of `value`
+ */
+template <small_integer T>
+constexpr std::uint64_t magnitude(const T value) {
+  if constexpr (std::is_signed_v<T>) {
+    return value < 0 ? 0 - static_cast<std::uint64_t>(value) : static_cast<std::uint64_t>(value);
+  } else {
+    return static_cast<std::uint64_t>(value);
+  }
+}
+/** 64-bit integer type with the same signedness as `T`. */
+template <small_integer T>
+using widened_t = std::conditional_t<std::is_signed_v<T>, std::int64_t, std::uint64_t>;
+}  // namespace detail
+
 /**
  * Rational number with a compact small-value representation.
  *
  * A Rational stores values in one 64-bit union. Values whose numerator and
- * denominator fit in the supported 32-bit ranges are stored directly as a
+ * denominator fit in the supported ranges (absolute values up to \f$2^{30} - 1\f$) are stored directly as a
  * signed 32-bit numerator and a positive 31-bit denominator. The denominator
  * is stored shifted left by one bit; the low bit is therefore available as a
  * representation tag. A tagged pointer is used for larger values, which are
  * stored as a canonical GMP `mpq_t` allocated from an internal object store.
+ * The representation is canonical: every operation stores its result in the compact representation
+ * whenever it fits, so two equal values always share the same representation and hash.
  *
  * The class owns the GMP value when the GMP representation is active. Copying
  * performs a deep copy and moving transfers ownership.
  *
  * # Explicit conversions
  *
- * The class uses a the macro `LIGHTRAT_EXPLICIT_CONSTRUCTOR` to control whether single-argument constructors
+ * The class uses the macro `LIGHTRAT_EXPLICIT_CONSTRUCTOR` to control whether single-argument constructors
  * are marked as explicit.
  * If no value is provided, the constructors are marked as explicit to avoid accidental conversions.
  * If you want to allow implicit conversions, define `LIGHTRAT_EXPLICIT_CONSTRUCTOR` to be empty
@@ -53,7 +93,7 @@ namespace lightrat {
  *
  * The easiest way to serialize a Rational is to use the `str()` method,
  * which returns a string representation of the rational number.
- * Assuming the same template parameter as used, the string representation can then be used
+ * Assuming the same template parameters are used, the string representation can then be used
  * to reconstruct the original Rational using the string constructor.
  * If the Rational is in the integer pair representation, it can also be serialized
  * as a pair of integers using the `num()` and `den()` methods
@@ -76,7 +116,7 @@ namespace lightrat {
  *
  * Rational a{1, 2};
  * Rational b{"3/4"};
- * Rational sum = a + b; // 5/4
+ * Rational sum = a + b;           // 5/4
  * sum *= 2;                       // 5/2
  * if (sum > 2) {
  *   std::cout << sum.str();       // 5/2
@@ -97,11 +137,11 @@ namespace lightrat {
  * assert(nan.is_nan());
  * @endcode
  * @tparam Infinity Whether to enable infinity sentinels.
- * If `false`, any operation that would produce an infinity sentinel will instead throw a `error::infinity_error`.
+ * If `false`, any operation that would produce an infinity sentinel will instead throw an `errors::infinity_error`.
  * @tparam NaN Whether to enable NaN sentinels.
- * If `false`, any operation that would produce a NaN sentinel will instead throw a `error::nan_error`.
- * Moreover, constructing a Rational from a string which is not a valid number will throw a
- * `error::string_parsing_error`.
+ * If `false`, any operation that would produce a NaN sentinel will instead throw an `errors::nan_error`.
+ * Moreover, constructing a Rational from a string which is not a valid number will throw an
+ * `errors::string_parsing_error`.
  */
 template <bool Infinity = true, bool NaN = true>
 class Rational {
@@ -164,24 +204,46 @@ class Rational {
   LIGHTRAT_EXPLICIT_CONSTRUCTOR Rational(const lightrat_t rat);
   /**
    * Construct a Rational from a numerator and denominator.
+   * If `den` is zero, the result is +infinity, -infinity or NaN depending on the sign of `num`.
    * @code
-   * Rational r{3, 4}; // 3/4
+   * Rational r{std::int32_t{3}, std::uint32_t{4}}; // 3/4
    * @endcode
-   * @pre `den` must be non-zero.
    * @param num The numerator.
    * @param den The denominator.
+   * @throw errors::infinity_error if `den == 0`, `num != 0` and infinity is not enabled.
+   * @throw errors::nan_error if `den == 0`, `num == 0` and NaN is not enabled.
    */
   Rational(std::int32_t num, std::uint32_t den);
   /**
    * Construct a Rational from a numerator and denominator.
+   * If `den` is zero, the result is +infinity, -infinity or NaN depending on the sign of `num`.
    * @code
-   * Rational r{3, 4}; // 3/4
+   * Rational r{std::int64_t{3}, std::uint64_t{4}}; // 3/4
    * @endcode
-   * @pre `den` must be non-zero.
    * @param num The numerator.
    * @param den The denominator.
+   * @throw errors::infinity_error if `den == 0`, `num != 0` and infinity is not enabled.
+   * @throw errors::nan_error if `den == 0`, `num == 0` and NaN is not enabled.
    */
   Rational(std::int64_t num, std::uint64_t den);
+  /**
+   * Construct a Rational from a numerator and denominator of any integral type up to 64 bits.
+   * Unlike the overloads taking an unsigned denominator, negative denominators are supported.
+   * If `den` is zero, the result is +infinity, -infinity or NaN depending on the sign of `num`.
+   * @code
+   * Rational r{3, 4};    // 3/4
+   * Rational s{3, -4};   // -3/4
+   * Rational t{1LL, 2U}; // 1/2
+   * @endcode
+   * @param num The numerator.
+   * @param den The denominator.
+   * @throw errors::infinity_error if `den == 0`, `num != 0` and infinity is not enabled.
+   * @throw errors::nan_error if `den == 0`, `num == 0` and NaN is not enabled.
+   */
+  template <detail::small_integer N, detail::small_integer D>
+  Rational(const N num, const D den) : Rational{} {
+    set(num, den);
+  }
   /**
    * Construct a Rational from a string representation.
    * Depending on the template parameters `Infinity` and `NaN`, the string parsing will behave differently.
@@ -192,14 +254,18 @@ class Rational {
    * as positive and negative infinity sentinels, respectively, and values of the form "num/0" will produce
    * either a positive or negative infinity sentinel, depending on the sign of `num`.
    * If `Infinity` is disabled, the strings "inf", "-inf" will not be considered valid.
-   * Thus, they will return a NaN sentinel if `NaN` is enabled, or will throw a `error::string_parsing_error` otherwise.
-   * Values of the form "num/0" will produce a floating-point exception (division by 0) and terminate the program.
+   * Thus, they will return a NaN sentinel if `NaN` is enabled, or will throw an `errors::string_parsing_error`
+   * otherwise. Values of the form "num/0", with `num != 0`, will throw an `errors::infinity_error`.
    *
    * ### `NaN`
    *
    * If `NaN` is enabled, any string that is not a valid rational number and "0/0" will return a NaN sentinel.
-   * If `NaN` is disabled, any string that is not a valid rational number will throw a `error::string_parsing_error`,
-   * while "0/0" will produce a floating-point exception (division by 0) and terminate the program.
+   * If `NaN` is disabled, any string that is not a valid rational number will throw an `errors::string_parsing_error`,
+   * while "0/0" will throw an `errors::nan_error`.
+   *
+   * The accepted syntax is the one of GMP's `mpq_set_str` in base 10: an optional leading `-`,
+   * followed by digits and optionally by `/` and the digits of the denominator.
+   * Decimal points, exponents and a leading `+` are not accepted.
    * @code
    * Rational r{"3/4"}; // 3/4
    * Rational r{"0"}; // 0/1
@@ -209,7 +275,7 @@ class Rational {
    * Rational r{"inf"}; // +infinity (if `Infinity` is enabled)
    * Rational r{"not a number, a random string"}; // NaN (if `NaN` is enabled)
    * @endcode
-   * @pre `str` must be a valid string representation of a rational number.
+   * If an exception is thrown, the value of the Rational is left unchanged.
    * @param str A string representation of a rational number.
    */
   LIGHTRAT_EXPLICIT_CONSTRUCTOR Rational(const std::string& str);
@@ -223,14 +289,18 @@ class Rational {
    * as positive and negative infinity sentinels, respectively, and values of the form "num/0" will produce
    * either a positive or negative infinity sentinel, depending on the sign of `num`.
    * If `Infinity` is disabled, the strings "inf", "-inf" will not be considered valid.
-   * Thus, they will return a NaN sentinel if `NaN` is enabled, or will throw a `error::string_parsing_error` otherwise.
-   * Values of the form "num/0" will produce a floating-point exception (division by 0) and terminate the program.
+   * Thus, they will return a NaN sentinel if `NaN` is enabled, or will throw an `errors::string_parsing_error`
+   * otherwise. Values of the form "num/0", with `num != 0`, will throw an `errors::infinity_error`.
    *
    * ### `NaN`
    *
    * If `NaN` is enabled, any string that is not a valid rational number and "0/0" will return a NaN sentinel.
-   * If `NaN` is disabled, any string that is not a valid rational number will throw a `error::string_parsing_error`,
-   * while "0/0" will produce a floating-point exception (division by 0) and terminate the program.
+   * If `NaN` is disabled, any string that is not a valid rational number will throw an `errors::string_parsing_error`,
+   * while "0/0" will throw an `errors::nan_error`.
+   *
+   * The accepted syntax is the one of GMP's `mpq_set_str` in base 10: an optional leading `-`,
+   * followed by digits and optionally by `/` and the digits of the denominator.
+   * Decimal points, exponents and a leading `+` are not accepted.
    * @code
    * Rational r{"3/4"}; // 3/4
    * Rational r{"0"}; // 0/1
@@ -240,7 +310,7 @@ class Rational {
    * Rational r{"inf"}; // +infinity (if `Infinity` is enabled)
    * Rational r{"not a number, a random string"}; // NaN (if `NaN` is enabled)
    * @endcode
-   * @pre `str` must be a valid string representation of a rational number.
+   * If an exception is thrown, the value of the Rational is left unchanged.
    * @param str A string representation of a rational number.
    */
   LIGHTRAT_EXPLICIT_CONSTRUCTOR Rational(const char* str);
@@ -278,6 +348,17 @@ class Rational {
    * @param num An unsigned integer value.
    */
   LIGHTRAT_EXPLICIT_CONSTRUCTOR Rational(std::uint64_t num);
+  /**
+   * Construct a Rational from any other integral type up to 64 bits, such as `long long`, `short` or `char`.
+   * @code
+   * Rational r{42LL};  // 42/1
+   * Rational s{-42LL}; // -42/1
+   * @endcode
+   * @param num An integer value.
+   */
+  template <detail::small_integer T>
+    requires(!concepts::is_any_of<T, std::int32_t, std::int64_t, std::uint32_t, std::uint64_t>)
+  LIGHTRAT_EXPLICIT_CONSTRUCTOR Rational(const T num) : Rational{static_cast<detail::widened_t<T>>(num)} {}
   /**
    * Construct a Rational from a double.
    * @code
@@ -378,7 +459,7 @@ class Rational {
   Rational(const Rational& r2);
   /**
    * Move-construct a Rational from another Rational.
-   * The moved-from Rational is given the old value of the moved-to Rational.
+   * The moved-from Rational is left with the value 0/1.
    * @code
    * Rational r1{3, 4};
    * Rational r2{std::move(r1)}; // 3/4, r1 is now 0/1
@@ -394,12 +475,23 @@ class Rational {
   Rational& operator=(std::int64_t num);
   Rational& operator=(std::uint32_t num);
   Rational& operator=(std::uint64_t num);
+  template <detail::small_integer T>
+    requires(!concepts::is_any_of<T, std::int32_t, std::int64_t, std::uint32_t, std::uint64_t>)
+  Rational& operator=(const T num) {
+    return *this = static_cast<detail::widened_t<T>>(num);
+  }
   Rational& operator=(double d);
   Rational& operator=(const mpq_t q);
   Rational& operator=(const mpz_t z);
   Rational& operator=(const mpz_class& z);
   Rational& operator=(const mpq_class& q);
   Rational& operator=(const Rational& r2);
+  /**
+   * Move-assign a Rational from another Rational.
+   * The two values are swapped, so the moved-from Rational is given the old value of the moved-to Rational.
+   * @param r2 Another Rational value.
+   * @return A reference to the updated Rational.
+   */
   Rational& operator=(Rational&& r2) noexcept;
 
   Rational& operator+=(const Rational& r2);
@@ -502,16 +594,16 @@ class Rational {
   [[nodiscard]] bool is_one() const;
   /** @checker{value, = -1, @code bool minus_one = Rational{-1}.is_minus_one(); // true  @endcode} */
   [[nodiscard]] bool is_minus_one() const;
-  /** @checker{value, an integer, This corresponds to checking that `num() == 0 && den() != 0`.
+  /** @checker{value, an integer, This corresponds to checking that the value is finite and its denominator is 1.
    * @code bool integer = Rational{2}.is_integer(); // true @endcode} */
   [[nodiscard]] bool is_integer() const;
-  /** @checker{value, infinity, This corresponds to checking that `den() == 0` and `num() == 1`.
+  /** @checker{value, infinity, Internally\, the sentinel is stored as the compact pair `1/0`.
    * @code bool infinity = Rational::infinity().is_infinity(); //true @endcode} */
   [[nodiscard]] bool is_infinity() const;
-  /** @checker{value, negative infinity, This corresponds to checking that `den() == 0` and `num() == -1`.
+  /** @checker{value, negative infinity, Internally\, the sentinel is stored as the compact pair `-1/0`.
    * @code bool infinity = Rational::ninfinity().is_ninfinity(); // true @endcode} */
   [[nodiscard]] bool is_ninfinity() const;
-  /** @checker{value, NaN, This corresponds to checking that `den() == 0` and `num() == 0`.
+  /** @checker{value, NaN, Internally\, the sentinel is stored as the compact pair `0/0`.
    * @code bool nan = Rational::nan().is_nan(); //true @endcode} */
   [[nodiscard]] bool is_nan() const;
   /** @checker{value, is a finite value, @code bool finite = Rational{1}.is_finite(); // true @endcode} */
@@ -521,9 +613,10 @@ class Rational {
    * If the Rational is stored in the cheap integer pair representation,
    * this returns the size of the Rational object itself.
    * If the rational is stored in the GMP representation,
-   * this returns the size of the Rational object plus the size of the GMP rational
-   * (in terms of both the size of the limbs used and the size of the struct used to store the GMP rational),
-   * including the size of the struct used to store the internal linked list of GMP rationals.
+   * this returns the size of the Rational object plus the size of the GMP rational,
+   * computed as the size of the `mpq_t` struct plus the size of the limbs currently in use
+   * by the numerator and denominator.
+   * Memory reserved by GMP but not in use and the bookkeeping of the internal object store are not included.
    * @code
    * Rational r{3, 4};
    * std::size_t size = r.size(); // size of the Rational object itself
@@ -575,10 +668,12 @@ class Rational {
    * Rational r;
    * r.set(3, 4); // 3/4
    * @endcode
-   * @pre `den` must be non-zero.
+   * If `den` is zero, the value is set to +infinity, -infinity or NaN depending on the sign of `num`.
    * @param num The numerator.
    * @param den The denominator.
    * @return A reference to the updated Rational.
+   * @throw errors::infinity_error if `den == 0`, `num != 0` and infinity is not enabled.
+   * @throw errors::nan_error if `den == 0`, `num == 0` and NaN is not enabled.
    */
   Rational& set(std::int32_t num, std::uint32_t den);
   /**
@@ -587,10 +682,12 @@ class Rational {
    * Rational r;
    * r.set(std::int64_t{3}, std::uint64_t{4}); // 3/4
    * @endcode
-   * @pre `den` must be non-zero.
+   * If `den` is zero, the value is set to +infinity, -infinity or NaN depending on the sign of `num`.
    * @param num The numerator.
    * @param den The denominator.
    * @return A reference to the updated Rational.
+   * @throw errors::infinity_error if `den == 0`, `num != 0` and infinity is not enabled.
+   * @throw errors::nan_error if `den == 0`, `num == 0` and NaN is not enabled.
    */
   Rational& set(std::int64_t num, std::uint64_t den);
   /**
@@ -600,10 +697,12 @@ class Rational {
    * Rational r;
    * r.set(num.get_mpz_t(), den.get_mpz_t()); // 3/4
    * @endcode
-   * @pre `den` must be non-zero.
+   * If `den` is zero, the value is set to +infinity, -infinity or NaN depending on the sign of `num`.
    * @param num The numerator.
    * @param den The denominator.
    * @return A reference to the updated Rational.
+   * @throw errors::infinity_error if `den == 0`, `num != 0` and infinity is not enabled.
+   * @throw errors::nan_error if `den == 0`, `num == 0` and NaN is not enabled.
    */
   Rational& set(const mpz_t num, const mpz_t den);
   /**
@@ -613,12 +712,34 @@ class Rational {
    * Rational r;
    * r.set(num, den); // 3/4
    * @endcode
-   * @pre `den` must be non-zero.
+   * If `den` is zero, the value is set to +infinity, -infinity or NaN depending on the sign of `num`.
    * @param num The numerator.
    * @param den The denominator.
    * @return A reference to the updated Rational.
+   * @throw errors::infinity_error if `den == 0`, `num != 0` and infinity is not enabled.
+   * @throw errors::nan_error if `den == 0`, `num == 0` and NaN is not enabled.
    */
   Rational& set(const mpz_class& num, const mpz_class& den);
+  /**
+   * Set the value to the rational number represented by the numerator and denominator,
+   * both of any integral type up to 64 bits.
+   * Unlike the overloads taking an unsigned denominator, negative denominators are supported.
+   * @code
+   * Rational r;
+   * r.set(3, -4); // -3/4
+   * @endcode
+   * If `den` is zero, the value is set to +infinity, -infinity or NaN depending on the sign of `num`.
+   * @param num The numerator.
+   * @param den The denominator.
+   * @return A reference to the updated Rational.
+   * @throw errors::infinity_error if `den == 0`, `num != 0` and infinity is not enabled.
+   * @throw errors::nan_error if `den == 0`, `num == 0` and NaN is not enabled.
+   */
+  template <detail::small_integer N, detail::small_integer D>
+  Rational& set(const N num, const D den) {
+    return set_magnitude(detail::is_negative(num), detail::magnitude(num), detail::is_negative(den),
+                         detail::magnitude(den));
+  }
   /**
    * Set the value of the Rational to the infinity sentinel.
    * @code
@@ -662,6 +783,7 @@ class Rational {
    * Convert a GMP value to the compact integer pair representation when it fits.
    * There is usually no need to call this function explicitly,
    * as the Rational class will automatically use the compact representation when possible.
+   * It is only needed after the GMP value has been modified directly through `get_gmp()`.
    * @code
    * Rational r{123, 1};
    * r.normalize(); // 123/1, stored in the compact representation
@@ -783,13 +905,38 @@ class Rational {
    */
   [[nodiscard]] const lightrat_u& operator*() const { return u; }
 
+  /**
+   * Convert the value to the closest double, rounding towards zero if it is not exactly representable.
+   * NaN and infinity sentinels are converted to the corresponding double values.
+   */
   LIGHTRAT_EXPLICIT_CAST operator double() const;
+  /**
+   * Convert the value to a GMP rational.
+   * @throw errors::conversion_error if the value is not finite.
+   */
   LIGHTRAT_EXPLICIT_CAST operator mpq_class() const;
+  /**
+   * Convert the value to a long double.
+   * Values in the compact representation are converted with long double precision,
+   * while values in the GMP representation are converted with double precision.
+   * NaN and infinity sentinels are converted to the corresponding long double values.
+   */
   LIGHTRAT_EXPLICIT_CAST operator long double() const;
+  /**
+   * Convert the value to an integer, truncating towards zero.
+   * @throw errors::conversion_error if the value is not finite or the truncated value does not fit in the type.
+   */
   LIGHTRAT_EXPLICIT_CAST operator std::int32_t() const;
+  /** @copydoc operator std::int32_t() */
   LIGHTRAT_EXPLICIT_CAST operator std::uint32_t() const;
+  /** @copydoc operator std::int32_t() */
   LIGHTRAT_EXPLICIT_CAST operator std::int64_t() const;
+  /** @copydoc operator std::int32_t() */
   LIGHTRAT_EXPLICIT_CAST operator std::uint64_t() const;
+  /**
+   * Check whether the value is non-zero.
+   * @note Unlike floating-point numbers, a NaN Rational converts to `false`.
+   */
   LIGHTRAT_EXPLICIT_CAST operator bool() const { return is_nonzero(); }
 
   /**
@@ -804,7 +951,7 @@ class Rational {
    * @code
    * int result = Rational{1, 2}.compare(Rational{3, 4}); // negative
    * @endcode
-   * @pre `r2` must be initialized and canonicalized.
+   * @pre Neither `*this` nor `r2` is NaN. Use the comparison operators to compare values that may be NaN.
    * @param r2 Another Rational value.
    * @return 0 if the two values are equal.
    * @return < 0 if `*this < r2`.
@@ -818,6 +965,7 @@ class Rational {
    * mpq_class q{3, 4};
    * int result = Rational{1, 2}.compare(q.get_mpq_t()); // negative
    * @endcode
+   * @pre `*this` is not NaN.
    * @pre `q` must be initialized and canonicalized.
    * @param q A GMP rational value.
    * @return 0 if the two values are equal.
@@ -832,6 +980,7 @@ class Rational {
    * mpq_class q{3, 4};
    * int result = Rational{1, 2}.compare(q); // negative
    * @endcode
+   * @pre `*this` is not NaN.
    * @pre `q` must be canonicalized.
    * @param q A GMP rational value.
    * @return 0 if the two values are equal.
@@ -844,6 +993,7 @@ class Rational {
    * @code
    * int result = Rational{1, 2}.compare(0.75); // negative
    * @endcode
+   * @pre Neither `*this` nor `r2` is NaN.
    * @param r2 A value convertible to Rational.
    * @return 0 if the two values are equal.
    * @return < 0 if `*this < r2`.
@@ -859,8 +1009,9 @@ class Rational {
    * The hash is computed based on whether the Rational is in the integer pair representation or the GMP representation.
    * - In the integer pair representation, the hash is computed by interweaving the numerator and denominator
    * (32-bits each) into a single 64-bit value, alternating bits from both numbers
-   * to avoid favoring too much weight to either.
-   * If the std::size_t is 64-bits, all hashes computed this way uniquely identify the Rational.
+   * to avoid giving too much weight to either.
+   * If `std::size_t` is 64 bits wide, all hashes computed this way uniquely identify the Rational.
+   * Since the representation is canonical, equal values always have the same hash.
    * - In the GMP representation, the hash is computed by hashing the numerator and denominator separately
    * and combining the two hashes using a simple mixing function.
    *
@@ -881,8 +1032,10 @@ class Rational {
    * Rational r{3, 4};
    * r.invert(); // 4/3
    * @endcode
-   * @pre `!is_zero() && is_finite()`.
+   * @note Unlike `1 / r`, which produces infinity for zero and zero for infinity,
+   * inverting zero, infinity or NaN produces NaN.
    * @return A reference to the updated Rational.
+   * @throw errors::nan_error if the value is zero or not finite and NaN is not enabled.
    */
   Rational& invert();
   /**
@@ -911,8 +1064,10 @@ class Rational {
    * Rational r{3, 4};
    * r.inverted(); // 4/3
    * @endcode
-   * @pre `!is_zero() && is_finite()`.
+   * @note Unlike `1 / r`, which produces infinity for zero and zero for infinity,
+   * inverting zero, infinity or NaN produces NaN.
    * @return A new Rational with the reciprocal of the current value.
+   * @throw errors::nan_error if the value is zero or not finite and NaN is not enabled.
    */
   [[nodiscard]] Rational inverted() const { return Rational(*this).invert(); }
   /**
@@ -944,12 +1099,32 @@ class Rational {
    */
   void unchecked_set(std::int32_t num, std::uint32_t den);
   /**
-   * Copy a GMP value into the Rational, taking ownership of the GMP value.
-   * @pre `q` must be initialized and canonicalized.
+   * Store the pointer to a GMP value allocated from the object store, taking ownership of it.
+   * No value is copied: the Rational will return `q` to the store when it no longer needs it.
+   * @pre `is_rat32()`, so that no GMP value is leaked.
+   * @pre `q` must have been returned by `MpqStore::alloc()`.
    * @post `is_ratgmp()`.
    * @param q A GMP rational value.
    */
   void unchecked_set(mpq_ptr q);
+  /**
+   * Set the value to the rational number with the given signs and magnitudes of numerator and denominator.
+   * Used by the templated `set()` to support integers of any type and sign.
+   * @param num_negative whether the numerator is negative
+   * @param num_abs absolute value of the numerator
+   * @param den_negative whether the denominator is negative
+   * @param den_abs absolute value of the denominator
+   * @return A reference to the updated Rational.
+   */
+  Rational& set_magnitude(bool num_negative, std::uint64_t num_abs, bool den_negative, std::uint64_t den_abs);
+  /**
+   * Convert the value to the integral type `T`, truncating towards zero.
+   * @tparam T integral type to convert to
+   * @return the truncated value
+   * @throw errors::conversion_error if the value is not finite or the truncated value does not fit in `T`.
+   */
+  template <class T>
+  T to_integer() const;
   /**
    * Ensure that the current value is in the GMP representation, allocating a new GMP value if necessary.
    * @note The new GMP value is initialized and thus ready for use, but it is not set to any specific value.

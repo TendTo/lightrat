@@ -40,6 +40,17 @@ class infinity_error : public numerical_error {
       : numerical_error(what_arg) {}
 };
 
+/**
+ * Error produced when a Rational cannot be converted to the requested type,
+ * e.g., when converting NaN or infinity to an integer or to a GMP rational,
+ * or when the value does not fit in the target integer type.
+ */
+class conversion_error : public numerical_error {
+ public:
+  explicit conversion_error(const char* what_arg = "The Rational cannot be represented in the target type.")
+      : numerical_error(what_arg) {}
+};
+
 /** Error produced when attempting to build a rational number from an invalid string when NaN is not enabled */
 class string_parsing_error : public std::invalid_argument, public lightrat_error {
  public:
