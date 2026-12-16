@@ -3,7 +3,34 @@
  * @copyright 2026 lightrat
  * @licence Apache License 2.0
  * @file
- * lightrat struct.
+ * C API of the lightrat library.
+ *
+ * The C API exposes the default rational type of the library,
+ * with infinity and NaN enabled depending on how the library was built (see `LIGHTRAT_INFINITY` and `LIGHTRAT_NAN`).
+ * As with GMP, every `lightrat_t` must be initialized with `lightrat_init()` before use
+ * and released with `lightrat_clear()` when it is no longer needed.
+ * @code
+ * #include <stdio.h>
+ * #include <stdlib.h>
+ * #include <lightrat/lightrat.h>
+ *
+ * int main(void) {
+ *   lightrat_t a, b;
+ *   lightrat_init(a);
+ *   lightrat_init(b);
+ *   lightrat_set_si(a, 1, 3);
+ *   lightrat_set_si(b, 3, 4);
+ *   lightrat_add(a, b);  // a = 1/3 + 3/4
+ *
+ *   char* str = lightrat_to_str(a);
+ *   printf("%s\n", str);  // 13/12
+ *   free(str);
+ *
+ *   lightrat_clear(a);
+ *   lightrat_clear(b);
+ *   return 0;
+ * }
+ * @endcode
  */
 #pragma once
 
@@ -61,7 +88,8 @@ extern "C" {
  * The infinity, negative infinity and NaN sentinels are stored as the pairs 1/0, -1/0 and 0/0 respectively.
  * @note The order of the fields depends on the platform, see `LIGHTRAT_NUM_FIRST`.
  * @note Whether the infinity and NaN sentinels are available depends on whether the library was built with
- * `LIGHTRAT_INFINITY` and `LIGHTRAT_NAN` defined. If they are not, operations that would produce them abort.
+ * `LIGHTRAT_INFINITY` and `LIGHTRAT_NAN` defined. If they are not, operations that would produce them
+ * call `std::terminate`, see `LIGHTRAT_NOEXCEPT`.
  */
 typedef struct {
 #ifdef LIGHTRAT_NUM_FIRST
@@ -97,7 +125,7 @@ typedef lightrat_u* lightrat_ptr;  ///< A pointer to a light rational number.
 
 /**
  * Check if a light rational number is the NaN sentinel.
- * @note A light rational number whose internal data is all zeros is NaN. Use `lightrat_init` to initialize it to 0.
+ * @note A light rational number whose internal data is all zeros is NaN. Use `lightrat_init()` to initialize it to 0.
  * @param rat The light rational number to check.
  * @return true if the light rational number is NaN.
  * @return false if the light rational number is not NaN.
@@ -105,12 +133,20 @@ typedef lightrat_u* lightrat_ptr;  ///< A pointer to a light rational number.
 extern bool lightrat_is_nan(const lightrat_t rat) LIGHTRAT_NOEXCEPT;
 /**
  * Initialize a light rational number to 0/1.
+ * Every light rational number must be initialized before use, and cleared with `lightrat_clear()` afterwards.
+ * @code
+ * lightrat_t rat;
+ * lightrat_init(rat);
+ * // ...
+ * lightrat_clear(rat);
+ * @endcode
  * @param rat The light rational number to initialize.
  */
 extern void lightrat_init(lightrat_t rat) LIGHTRAT_NOEXCEPT;
 /**
  * Clear a light rational number, freeing any allocated memory if it is represented with a GMP rational value.
- * The number is reset to 0/1.
+ * The number is reset to 0/1, so it can still be used afterwards.
+ * @pre `rat` must be initialized.
  * @param rat The light rational number to clear.
  */
 extern void lightrat_clear(lightrat_t rat) LIGHTRAT_NOEXCEPT;
@@ -173,22 +209,30 @@ extern bool lightrat_is_pos(const lightrat_t rat) LIGHTRAT_NOEXCEPT;
 extern void lightrat_set(lightrat_t dst, const lightrat_t src) LIGHTRAT_NOEXCEPT;
 /**
  * Set the value of a light rational number to a pair of integers.
+ * The fraction is canonicalized.
  * If the denominator is zero, the value is set to infinity, negative infinity or NaN,
  * depending on the sign of the numerator.
+ * @code
+ * lightrat_set_si(rat, -6, 8);  // -3/4
+ * @endcode
  * @param rat The light rational number to set.
  * @param num The numerator of the rational number.
  * @param den The denominator of the rational number.
  */
 extern void lightrat_set_si(lightrat_t rat, int32_t num, uint32_t den) LIGHTRAT_NOEXCEPT;
 /**
- * Set the value of a light rational number to a GMP rational value.
+ * Set the value of a light rational number to a GMP rational value, copying it.
  * @pre The GMP rational value must be initialized and canonicalized.
  * @param rat The light rational number to set.
  * @param gmp The GMP rational value to copy from.
  */
 extern void lightrat_set_gmp(lightrat_t rat, const mpq_t gmp) LIGHTRAT_NOEXCEPT;
 /**
- * Set the value of a light rational number to a double.
+ * Set the value of a light rational number to the exact value of a double.
+ * Infinite and NaN doubles produce the corresponding sentinels.
+ * @code
+ * lightrat_set_d(rat, 0.25);  // 1/4
+ * @endcode
  * @param rat The light rational number to set.
  * @param d The double to set the rational number to.
  */
@@ -204,21 +248,22 @@ extern void lightrat_set_infinity(lightrat_t rat) LIGHTRAT_NOEXCEPT;
  */
 extern void lightrat_set_ninfinity(lightrat_t rat) LIGHTRAT_NOEXCEPT;
 /**
- * Get the numerator of a light rational number.
- * @pre `lightrat_is_rat32(rat)`
+ * Get the numerator of a light rational number in the compact representation.
+ * @pre `lightrat_is_rat32(rat) && lightrat_is_finite(rat)`
  * @param rat The light rational number to get the numerator from.
  * @return The numerator of the light rational number.
  */
 extern int32_t lightrat_get_num(const lightrat_t rat) LIGHTRAT_NOEXCEPT;
 /**
- * Get the denominator of a light rational number.
- * @pre `lightrat_is_rat32(rat)`
+ * Get the denominator of a light rational number in the compact representation.
+ * @pre `lightrat_is_rat32(rat) && lightrat_is_finite(rat)`
  * @param rat The light rational number to get the denominator from.
  * @return The denominator of the light rational number.
  */
 extern uint32_t lightrat_get_den(const lightrat_t rat) LIGHTRAT_NOEXCEPT;
 /**
  * Get the GMP rational value from a light rational number.
+ * The value is owned by `rat`: the pointer is invalidated when `rat` is modified or cleared.
  * @pre `lightrat_is_gmp(rat)`
  * @param rat The light rational number to get the GMP rational value from.
  * @return A pointer to the GMP rational value.
@@ -226,13 +271,22 @@ extern uint32_t lightrat_get_den(const lightrat_t rat) LIGHTRAT_NOEXCEPT;
 extern mpq_ptr lightrat_get_gmp(const lightrat_t rat) LIGHTRAT_NOEXCEPT;
 /**
  * Convert a light rational number to a GMP rational value.
+ * @code
+ * mpq_t q;
+ * mpq_init(q);
+ * lightrat_to_gmp(rat, q);
+ * // ...
+ * mpq_clear(q);
+ * @endcode
  * @pre `lightrat_is_finite(rat)`
+ * @pre `gmp` must be initialized.
  * @param rat The light rational number to convert.
  * @param gmp The GMP rational value to store the result in.
  */
 extern void lightrat_to_gmp(const lightrat_t rat, mpq_t gmp) LIGHTRAT_NOEXCEPT;
 /**
- * Convert a light rational number to a double.
+ * Convert a light rational number to a double, rounding towards zero if it is not exactly representable.
+ * The infinity and NaN sentinels are converted to the corresponding double values.
  * @param rat The light rational number to convert.
  * @return The double representation of the light rational number.
  */
@@ -281,10 +335,17 @@ extern int lightrat_compare_si(const lightrat_t rat, int32_t num, uint32_t den) 
  */
 extern int lightrat_compare_d(const lightrat_t rat, double d) LIGHTRAT_NOEXCEPT;
 /**
- * Convert a light rational number to a string.
+ * Convert a light rational number to a string, such as `-3/4`, `2`, `inf`, `-inf` or `nan`.
+ * @code
+ * char* str = lightrat_to_str(rat);
+ * if (str != NULL) {
+ *   printf("%s\n", str);
+ *   free(str);
+ * }
+ * @endcode
  * @note The returned string is allocated with `malloc` and must be freed by the caller.
  * @param rat The light rational number to convert.
- * @return A string representation of the light rational number.
+ * @return A string representation of the light rational number, or `NULL` if the allocation fails.
  */
 extern char* lightrat_to_str(const lightrat_t rat) LIGHTRAT_NOEXCEPT;
 /**
@@ -301,6 +362,9 @@ extern void lightrat_negate(lightrat_t rat) LIGHTRAT_NOEXCEPT;
 /**
  * Add two light rational numbers.
  * The result is stored in `dst`.
+ * @code
+ * lightrat_add(a, b);  // a = a + b
+ * @endcode
  * @param dst The first light rational number to add.
  * @param src The second light rational number to add.
  */
@@ -330,6 +394,7 @@ extern void lightrat_div(lightrat_t dst, const lightrat_t src) LIGHTRAT_NOEXCEPT
 /**
  * Add a GMP rational value to a light rational number.
  * The result is stored in `rat`.
+ * @pre `gmp` must be initialized and canonicalized.
  * @param rat The light rational number to store the result in.
  * @param gmp The GMP rational value to add.
  */
@@ -337,6 +402,7 @@ extern void lightrat_add_gmp(lightrat_t rat, const mpq_t gmp) LIGHTRAT_NOEXCEPT;
 /**
  * Subtract a GMP rational value from a light rational number.
  * The result is stored in `rat`.
+ * @pre `gmp` must be initialized and canonicalized.
  * @param rat The light rational number to store the result in.
  * @param gmp The GMP rational value to subtract.
  */
@@ -344,6 +410,7 @@ extern void lightrat_sub_gmp(lightrat_t rat, const mpq_t gmp) LIGHTRAT_NOEXCEPT;
 /**
  * Multiply a light rational number by a GMP rational value.
  * The result is stored in `rat`.
+ * @pre `gmp` must be initialized and canonicalized.
  * @param rat The light rational number to store the result in.
  * @param gmp The GMP rational value to multiply by.
  */
@@ -351,6 +418,7 @@ extern void lightrat_mul_gmp(lightrat_t rat, const mpq_t gmp) LIGHTRAT_NOEXCEPT;
 /**
  * Divide a light rational number by a GMP rational value.
  * The result is stored in `rat`.
+ * @pre `gmp` must be initialized and canonicalized.
  * Dividing by zero produces infinity, negative infinity or NaN, as with the C++ API.
  * @param rat The light rational number to store the result in.
  * @param gmp The GMP rational value to divide by.
@@ -359,6 +427,7 @@ extern void lightrat_div_gmp(lightrat_t rat, const mpq_t gmp) LIGHTRAT_NOEXCEPT;
 /**
  * Add a pair of signed integers to a light rational number.
  * The result is stored in `rat`.
+ * As with `lightrat_set_si()`, a zero denominator makes the operand an infinity or NaN.
  * @param rat The light rational number to store the result in.
  * @param num The numerator of the pair of signed integers to add.
  * @param den The denominator of the pair of signed integers to add.
@@ -367,6 +436,7 @@ extern void lightrat_add_si(lightrat_t rat, int32_t num, uint32_t den) LIGHTRAT_
 /**
  * Subtract a pair of signed integers from a light rational number.
  * The result is stored in `rat`.
+ * As with `lightrat_set_si()`, a zero denominator makes the operand an infinity or NaN.
  * @param rat The light rational number to store the result in.
  * @param num The numerator of the pair of signed integers to subtract.
  * @param den The denominator of the pair of signed integers to subtract.
@@ -375,6 +445,7 @@ extern void lightrat_sub_si(lightrat_t rat, int32_t num, uint32_t den) LIGHTRAT_
 /**
  * Multiply a light rational number by a pair of signed integers.
  * The result is stored in `rat`.
+ * As with `lightrat_set_si()`, a zero denominator makes the operand an infinity or NaN.
  * @param rat The light rational number to store the result in.
  * @param num The numerator of the pair of signed integers to multiply by.
  * @param den The denominator of the pair of signed integers to multiply by.
@@ -383,6 +454,7 @@ extern void lightrat_mul_si(lightrat_t rat, int32_t num, uint32_t den) LIGHTRAT_
 /**
  * Divide a light rational number by a pair of signed integers.
  * The result is stored in `rat`.
+ * As with `lightrat_set_si()`, a zero denominator makes the operand an infinity or NaN.
  * Dividing by zero produces infinity, negative infinity or NaN, as with the C++ API.
  * @param rat The light rational number to store the result in.
  * @param num The numerator of the pair of signed integers to divide by.
@@ -391,6 +463,7 @@ extern void lightrat_mul_si(lightrat_t rat, int32_t num, uint32_t den) LIGHTRAT_
 extern void lightrat_div_si(lightrat_t rat, int32_t num, uint32_t den) LIGHTRAT_NOEXCEPT;
 /**
  * Compute the hash of a light rational number.
+ * Equal values always have the same hash, and the hash is the same as the one computed by the C++ API.
  * @param rat The light rational number to compute the hash of.
  * @return The hash of the light rational number.
  */

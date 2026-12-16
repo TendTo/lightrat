@@ -277,25 +277,56 @@ NB_MODULE(_lightrat, m) {
   py_hash_modulus = nb::cast<std::uint64_t>(hash_info.attr("modulus"));
   py_hash_inf = nb::cast<Py_hash_t>(hash_info.attr("inf"));
 
-  auto RationalClass = nb::class_<Rational>(m, "Rational");
+  auto RationalClass = nb::class_<Rational>(m, "Rational", R"doc(Exact rational number.
 
-  RationalClass.def_static("infinity", &Rational::infinity)
-      .def_static("ninfinity", &Rational::ninfinity)
-      .def_static("nan", &Rational::nan)
-      .def(nb::init<>())
+Small values are stored in a compact form, while larger ones fall back to GMP rationals.
+Values are always kept in canonical form, and they support the special values infinity,
+negative infinity and NaN, which behave like their floating-point counterparts.
+
+Rationals can be mixed with ints, floats and strings in arithmetic and comparisons.
+Ints and floats are converted exactly, so ``Rational(1, 3) != 1 / 3``.
+The hash is consistent with Python's numeric types, so ``hash(Rational(1, 2)) == hash(0.5)``.
+
+>>> Rational(1, 3) + Rational("3/4")
+13/12
+>>> Rational(1, 2) * 3
+3/2
+)doc");
+
+  RationalClass.def_static("infinity", &Rational::infinity, "Return the positive infinity sentinel.")
+      .def_static("ninfinity", &Rational::ninfinity, "Return the negative infinity sentinel.")
+      .def_static("nan", &Rational::nan, "Return the NaN sentinel.")
+      .def(nb::init<>(), "Construct the rational number 0.")
       // Python ints are converted exactly, whatever their size. Registered before the float overload
       .def(
           "__init__", [](Rational* self, const nb::int_& num) { new (self) Rational{rational_from_int(num)}; },
-          "num"_a)
+          "num"_a, "Construct a Rational from an int of any size.")
       .def(
           "__init__",
           [](Rational* self, const nb::int_& num, const nb::int_& den) {
             new (self) Rational{rational_from_ints(num, den)};
           },
-          "num"_a, "den"_a)
-      .def(nb::init<double>(), "val"_a)
-      .def(nb::init<const Rational&>(), "rat"_a)
-      .def(nb::init<const std::string&>(), "s"_a)
+          "num"_a, "den"_a,
+          R"doc(Construct the canonical form of ``num / den``.
+
+The denominator may be negative. A zero denominator produces infinity, negative infinity or NaN,
+depending on the sign of the numerator.
+
+>>> Rational(6, -8)
+-3/4)doc")
+      .def(nb::init<double>(), "val"_a,
+           R"doc(Construct a Rational from the exact value of a float.
+
+>>> Rational(0.25)
+1/4)doc")
+      .def(nb::init<const Rational&>(), "rat"_a, "Construct a copy of another Rational.")
+      .def(nb::init<const std::string&>(), "s"_a,
+           R"doc(Construct a Rational from a string such as ``"3/4"``, ``"-42"``, ``"inf"`` or ``"-inf"``.
+
+Decimal points, exponents and a leading ``+`` are not accepted: invalid strings produce NaN.
+
+>>> Rational("6/8")
+3/4)doc")
       // Arithmetic with Rationals
       .def(nb::self += nb::self, nb::rv_policy::none)
       .def(nb::self -= nb::self, nb::rv_policy::none)
@@ -342,21 +373,24 @@ NB_MODULE(_lightrat, m) {
       .COMPARE_OVERLOADS(std::string())
       .def(-nb::self)
       .def(+nb::self)
-      .def_prop_ro("is_zero", &Rational::is_zero)
-      .def_prop_ro("is_nonzero", &Rational::is_nonzero)
-      .def_prop_ro("is_pos", &Rational::is_pos)
-      .def_prop_ro("is_nonneg", &Rational::is_nonneg)
-      .def_prop_ro("is_neg", &Rational::is_neg)
-      .def_prop_ro("is_nonpos", &Rational::is_nonpos)
-      .def_prop_ro("is_one", &Rational::is_one)
-      .def_prop_ro("is_minus_one", &Rational::is_minus_one)
-      .def_prop_ro("is_integer", &Rational::is_integer)
-      .def_prop_ro("is_infinity", &Rational::is_infinity)
-      .def_prop_ro("is_ninfinity", &Rational::is_ninfinity)
-      .def_prop_ro("is_nan", &Rational::is_nan)
-      .def_prop_ro("is_finite", &Rational::is_finite)
-      .def_prop_ro("is_rat32", &Rational::is_rat32)
-      .def_prop_ro("is_ratgmp", &Rational::is_ratgmp)
+      .def_prop_ro("is_zero", &Rational::is_zero, "Whether the value is zero. NaN is neither zero nor non-zero.")
+      .def_prop_ro("is_nonzero", &Rational::is_nonzero,
+                   "Whether the value is non-zero. Infinities are non-zero, while NaN is neither zero nor non-zero.")
+      .def_prop_ro("is_pos", &Rational::is_pos, "Whether the value is positive, including positive infinity.")
+      .def_prop_ro("is_nonneg", &Rational::is_nonneg, "Whether the value is zero or positive.")
+      .def_prop_ro("is_neg", &Rational::is_neg, "Whether the value is negative, including negative infinity.")
+      .def_prop_ro("is_nonpos", &Rational::is_nonpos, "Whether the value is zero or negative.")
+      .def_prop_ro("is_one", &Rational::is_one, "Whether the value is 1.")
+      .def_prop_ro("is_minus_one", &Rational::is_minus_one, "Whether the value is -1.")
+      .def_prop_ro("is_integer", &Rational::is_integer, "Whether the value is finite and its denominator is 1.")
+      .def_prop_ro("is_infinity", &Rational::is_infinity, "Whether the value is positive infinity.")
+      .def_prop_ro("is_ninfinity", &Rational::is_ninfinity, "Whether the value is negative infinity.")
+      .def_prop_ro("is_nan", &Rational::is_nan, "Whether the value is NaN.")
+      .def_prop_ro("is_finite", &Rational::is_finite, "Whether the value is neither an infinity nor NaN.")
+      .def_prop_ro("is_rat32", &Rational::is_rat32, "Whether the value is stored in the compact representation.")
+      .def_prop_ro("is_ratgmp", &Rational::is_ratgmp,
+                   "Whether the value is stored as a GMP rational, because it does not fit in the compact "
+                   "representation.")
       .def_prop_ro(
           "num",
           [](const Rational& self) {
@@ -371,39 +405,60 @@ NB_MODULE(_lightrat, m) {
             return int_from_mpz(denominator(self));
           },
           "Denominator of the canonical form of the value, always positive. Available for any finite value.")
-      .def_prop_ro("size", &Rational::size)
+      .def_prop_ro("size", &Rational::size,
+                   "Memory used by the value in bytes, including the GMP rational and its digits, if any.")
       .def(
           "set",
           [](Rational& self, const nb::int_& num, const nb::int_& den) -> Rational& {
             return self = rational_from_ints(num, den);
           },
-          "num"_a, "den"_a, nb::rv_policy::none)
+          "num"_a, "den"_a, nb::rv_policy::none,
+          R"doc(Set the value in place and return the Rational itself.
+
+It accepts the same arguments as the constructor.
+
+>>> Rational().set(3, 4)
+3/4)doc")
       .def(
           "set", [](Rational& self, const nb::int_& num) -> Rational& { return self = rational_from_int(num); },
           "num"_a, nb::rv_policy::none)
       .def("set", assign<double>, "val"_a, nb::rv_policy::none)
       .def("set", assign<const std::string&>, "s"_a, nb::rv_policy::none)
       .def("set", assign<const Rational&>, "rat"_a, nb::rv_policy::none)
-      .def("set_infinity", &Rational::set_infinity, nb::rv_policy::none)
-      .def("set_ninfinity", &Rational::set_ninfinity, nb::rv_policy::none)
-      .def("set_nan", &Rational::set_nan, nb::rv_policy::none)
-      .def("clear", &Rational::clear)
-      .def("normalize", &Rational::normalize)
-      .def("set_one", &Rational::set_one, nb::rv_policy::none)
-      .def("set_minus_one", &Rational::set_minus_one, nb::rv_policy::none)
-      .def("str", &Rational::str)
-      .def("compare", &checked_compare, "other"_a)
+      .def("set_infinity", &Rational::set_infinity, nb::rv_policy::none,
+           "Set the value to positive infinity, in place.")
+      .def("set_ninfinity", &Rational::set_ninfinity, nb::rv_policy::none,
+           "Set the value to negative infinity, in place.")
+      .def("set_nan", &Rational::set_nan, nb::rv_policy::none, "Set the value to NaN, in place.")
+      .def("clear", &Rational::clear, "Set the value to 0, releasing any GMP rational.")
+      .def("normalize", &Rational::normalize,
+           "Move the value to the compact representation if it fits. It is never needed in Python.")
+      .def("set_one", &Rational::set_one, nb::rv_policy::none, "Set the value to 1, in place.")
+      .def("set_minus_one", &Rational::set_minus_one, nb::rv_policy::none, "Set the value to -1, in place.")
+      .def("str", &Rational::str,
+           "Return the canonical string representation, such as ``\"-3/4\"``, ``\"2\"`` or ``\"inf\"``.")
+      .def("compare", &checked_compare, "other"_a,
+           R"doc(Compare the value with another Rational, int or float.
+
+Return a negative number if the value is smaller, zero if they are equal and a positive number if it is larger.
+Raise ValueError if either value is NaN.
+
+>>> Rational(1, 2).compare(0.75) < 0
+True)doc")
       .def("compare", int_right(checked_compare), "other"_a)
       .def(
           "compare", [](const Rational& self, const double o) { return checked_compare(self, Rational{o}); },
           "other"_a)
-      .def("swap", &Rational::swap, "other"_a)
-      .def("invert", &Rational::invert, nb::rv_policy::none)
-      .def("negate", &Rational::negate, nb::rv_policy::none)
-      .def("abs", &Rational::abs, nb::rv_policy::none)
-      .def("inverted", &Rational::inverted)
-      .def("negated", &Rational::negated)
-      .def("absed", &Rational::absed)
+      .def("swap", &Rational::swap, "other"_a, "Swap the values of two Rationals.")
+      .def("invert", &Rational::invert, nb::rv_policy::none,
+           "Replace the value with its reciprocal, in place. Unlike ``1 / x``, inverting 0, an infinity or NaN "
+           "produces NaN.")
+      .def("negate", &Rational::negate, nb::rv_policy::none, "Replace the value with its opposite, in place.")
+      .def("abs", &Rational::abs, nb::rv_policy::none, "Replace the value with its absolute value, in place.")
+      .def("inverted", &Rational::inverted,
+           "Return the reciprocal of the value. Unlike ``1 / x``, inverting 0, an infinity or NaN produces NaN.")
+      .def("negated", &Rational::negated, "Return the opposite of the value.")
+      .def("absed", &Rational::absed, "Return the absolute value.")
       .def("__hash__", &py_hash)
       .def("__abs__", &Rational::absed)
       .def("__floor__", [](const Rational& self) { return round_to_int(self, Rounding::Floor); })

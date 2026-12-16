@@ -1,3 +1,4 @@
+import doctest
 import math
 import pickle
 from fractions import Fraction
@@ -401,3 +402,12 @@ class TestRational:
         assert unpickled.is_nan
         assert r.is_nan
 
+    def test_docstring_examples(self):
+        finder = doctest.DocTestFinder(exclude_empty=True)
+        runner = doctest.DocTestRunner()
+        examples = 0
+        for test in finder.find(Rational, "Rational", module=False, globs={"Rational": Rational}):
+            examples += len(test.examples)
+            runner.run(test)
+        assert examples >= 7
+        assert runner.failures == 0
