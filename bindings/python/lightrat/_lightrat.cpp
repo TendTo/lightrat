@@ -14,6 +14,7 @@
 #include <nanobind/stl/string.h>
 
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #include "lightrat/Rational.h"
@@ -216,6 +217,43 @@ int checked_compare(const Rational& a, const Rational& b) {
   return a.compare(b);
 }
 
+/**
+ * Adapt a binary operation on Rationals to take a Python int as its right operand, converted exactly.
+ * Used for operators such as `__add__` and `__lt__`.
+ * @param op binary operation, e.g., `std::plus<>{}`
+ * @return a function computing `op(self, other)`
+ */
+template <class Op>
+auto int_right(Op op) {
+  return [op](const Rational& self, const nb::int_& other) { return op(self, rational_from_int(other)); };
+}
+/**
+ * Adapt a binary operation on Rationals to take a Python int as its left operand, converted exactly.
+ * Used for reflected operators such as `__radd__`.
+ * @param op binary operation, e.g., `std::plus<>{}`
+ * @return a function computing `op(other, self)`
+ */
+template <class Op>
+auto int_left(Op op) {
+  return [op](const Rational& self, const nb::int_& other) { return op(rational_from_int(other), self); };
+}
+/**
+ * Adapt an in-place operation on Rationals to take a Python int as its right operand, converted exactly.
+ * Used for operators such as `__iadd__`.
+ * @param op in-place operation, e.g., `plus_assign`
+ * @return a function computing `op(self, other)` and returning `self`
+ */
+template <class Op>
+auto int_inplace(Op op) {
+  return [op](Rational& self, const nb::int_& other) -> Rational& { return op(self, rational_from_int(other)); };
+}
+
+// In-place counterparts of std::plus, std::minus, std::multiplies and std::divides
+constexpr auto plus_assign = [](Rational& a, const Rational& b) -> Rational& { return a += b; };
+constexpr auto minus_assign = [](Rational& a, const Rational& b) -> Rational& { return a -= b; };
+constexpr auto multiplies_assign = [](Rational& a, const Rational& b) -> Rational& { return a *= b; };
+constexpr auto divides_assign = [](Rational& a, const Rational& b) -> Rational& { return a /= b; };
+
 }  // namespace
 
 NB_MODULE(_lightrat, m) {
@@ -259,42 +297,18 @@ NB_MODULE(_lightrat, m) {
       .def(nb::self * nb::self)
       .def(nb::self / nb::self)
       // Arithmetic with Python ints, converted exactly. Registered before the float overloads
-      .def(
-          "__iadd__", [](Rational& self, const nb::int_& o) -> Rational& { return self += rational_from_int(o); },
-          nb::is_operator(), nb::rv_policy::none)
-      .def(
-          "__isub__", [](Rational& self, const nb::int_& o) -> Rational& { return self -= rational_from_int(o); },
-          nb::is_operator(), nb::rv_policy::none)
-      .def(
-          "__imul__", [](Rational& self, const nb::int_& o) -> Rational& { return self *= rational_from_int(o); },
-          nb::is_operator(), nb::rv_policy::none)
-      .def(
-          "__itruediv__", [](Rational& self, const nb::int_& o) -> Rational& { return self /= rational_from_int(o); },
-          nb::is_operator(), nb::rv_policy::none)
-      .def(
-          "__add__", [](const Rational& self, const nb::int_& o) { return self + rational_from_int(o); },
-          nb::is_operator())
-      .def(
-          "__sub__", [](const Rational& self, const nb::int_& o) { return self - rational_from_int(o); },
-          nb::is_operator())
-      .def(
-          "__mul__", [](const Rational& self, const nb::int_& o) { return self * rational_from_int(o); },
-          nb::is_operator())
-      .def(
-          "__truediv__", [](const Rational& self, const nb::int_& o) { return self / rational_from_int(o); },
-          nb::is_operator())
-      .def(
-          "__radd__", [](const Rational& self, const nb::int_& o) { return rational_from_int(o) + self; },
-          nb::is_operator())
-      .def(
-          "__rsub__", [](const Rational& self, const nb::int_& o) { return rational_from_int(o) - self; },
-          nb::is_operator())
-      .def(
-          "__rmul__", [](const Rational& self, const nb::int_& o) { return rational_from_int(o) * self; },
-          nb::is_operator())
-      .def(
-          "__rtruediv__", [](const Rational& self, const nb::int_& o) { return rational_from_int(o) / self; },
-          nb::is_operator())
+      .def("__iadd__", int_inplace(plus_assign), nb::is_operator(), nb::rv_policy::none)
+      .def("__isub__", int_inplace(minus_assign), nb::is_operator(), nb::rv_policy::none)
+      .def("__imul__", int_inplace(multiplies_assign), nb::is_operator(), nb::rv_policy::none)
+      .def("__itruediv__", int_inplace(divides_assign), nb::is_operator(), nb::rv_policy::none)
+      .def("__add__", int_right(std::plus<>{}), nb::is_operator())
+      .def("__sub__", int_right(std::minus<>{}), nb::is_operator())
+      .def("__mul__", int_right(std::multiplies<>{}), nb::is_operator())
+      .def("__truediv__", int_right(std::divides<>{}), nb::is_operator())
+      .def("__radd__", int_left(std::plus<>{}), nb::is_operator())
+      .def("__rsub__", int_left(std::minus<>{}), nb::is_operator())
+      .def("__rmul__", int_left(std::multiplies<>{}), nb::is_operator())
+      .def("__rtruediv__", int_left(std::divides<>{}), nb::is_operator())
       // Arithmetic with Python floats and strings
       .INPLACE_OVERLOADS(double())
       .INPLACE_OVERLOADS(std::string())
@@ -308,24 +322,12 @@ NB_MODULE(_lightrat, m) {
       .def(nb::self > nb::self)
       .def(nb::self >= nb::self)
       // Comparisons with Python ints, converted exactly. Python reflects them when the int is on the left
-      .def(
-          "__eq__", [](const Rational& self, const nb::int_& o) { return self == rational_from_int(o); },
-          nb::is_operator())
-      .def(
-          "__ne__", [](const Rational& self, const nb::int_& o) { return self != rational_from_int(o); },
-          nb::is_operator())
-      .def(
-          "__lt__", [](const Rational& self, const nb::int_& o) { return self < rational_from_int(o); },
-          nb::is_operator())
-      .def(
-          "__le__", [](const Rational& self, const nb::int_& o) { return self <= rational_from_int(o); },
-          nb::is_operator())
-      .def(
-          "__gt__", [](const Rational& self, const nb::int_& o) { return self > rational_from_int(o); },
-          nb::is_operator())
-      .def(
-          "__ge__", [](const Rational& self, const nb::int_& o) { return self >= rational_from_int(o); },
-          nb::is_operator())
+      .def("__eq__", int_right(std::equal_to<>{}), nb::is_operator())
+      .def("__ne__", int_right(std::not_equal_to<>{}), nb::is_operator())
+      .def("__lt__", int_right(std::less<>{}), nb::is_operator())
+      .def("__le__", int_right(std::less_equal<>{}), nb::is_operator())
+      .def("__gt__", int_right(std::greater<>{}), nb::is_operator())
+      .def("__ge__", int_right(std::greater_equal<>{}), nb::is_operator())
       // Comparisons with Python floats and strings
       .COMPARE_OVERLOADS(double())
       .COMPARE_OVERLOADS(std::string())
@@ -388,10 +390,7 @@ NB_MODULE(_lightrat, m) {
       .def("set_minus_one", &Rational::set_minus_one, nb::rv_policy::none)
       .def("str", &Rational::str)
       .def("compare", &checked_compare, "other"_a)
-      .def(
-          "compare",
-          [](const Rational& self, const nb::int_& o) { return checked_compare(self, rational_from_int(o)); },
-          "other"_a)
+      .def("compare", int_right(checked_compare), "other"_a)
       .def(
           "compare", [](const Rational& self, const double o) { return checked_compare(self, Rational{o}); },
           "other"_a)
