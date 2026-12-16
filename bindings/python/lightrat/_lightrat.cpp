@@ -248,6 +248,15 @@ auto int_inplace(Op op) {
   return [op](Rational& self, const nb::int_& other) -> Rational& { return op(self, rational_from_int(other)); };
 }
 
+/**
+ * The overload of `Rational::operator=` taking `Arg`.
+ * `nb::overload_cast` cannot select it: it deduces the return type and class from the overload set,
+ * which is impossible when the set contains a function template, such as the one for any integral type.
+ * @tparam Arg type of the argument
+ */
+template <class Arg>
+constexpr auto assign = static_cast<Rational& (Rational::*)(Arg)>(&Rational::operator=);
+
 // In-place counterparts of std::plus, std::minus, std::multiplies and std::divides
 constexpr auto plus_assign = [](Rational& a, const Rational& b) -> Rational& { return a += b; };
 constexpr auto minus_assign = [](Rational& a, const Rational& b) -> Rational& { return a -= b; };
@@ -372,15 +381,9 @@ NB_MODULE(_lightrat, m) {
       .def(
           "set", [](Rational& self, const nb::int_& num) -> Rational& { return self = rational_from_int(num); },
           "num"_a, nb::rv_policy::none)
-      .def(
-          "set", [](Rational& self, const double val) -> Rational& { return self = val; }, "val"_a,
-          nb::rv_policy::none)
-      .def(
-          "set", [](Rational& self, const std::string& s) -> Rational& { return self = s; }, "s"_a,
-          nb::rv_policy::none)
-      .def(
-          "set", [](Rational& self, const Rational& rat) -> Rational& { return self = rat; }, "rat"_a,
-          nb::rv_policy::none)
+      .def("set", assign<double>, "val"_a, nb::rv_policy::none)
+      .def("set", assign<const std::string&>, "s"_a, nb::rv_policy::none)
+      .def("set", assign<const Rational&>, "rat"_a, nb::rv_policy::none)
       .def("set_infinity", &Rational::set_infinity, nb::rv_policy::none)
       .def("set_ninfinity", &Rational::set_ninfinity, nb::rv_policy::none)
       .def("set_nan", &Rational::set_nan, nb::rv_policy::none)
