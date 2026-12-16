@@ -10,7 +10,9 @@
 #include <gmp.h>
 
 #include <cassert>
+#include <cstddef>
 #include <deque>
+#include <type_traits>
 
 #ifdef LIGHTRAT_THREAD_SAFE
 #include <mutex>
@@ -59,6 +61,16 @@ class MpqStore {
     mpq_wrapper mpq{};          ///< The GMP rational value returned to the caller.
     mpq_link_t* next{nullptr};  ///< Pointer to the next free link in the pool.
   };
+
+  // free() converts the mpq_ptr returned by alloc() back to its mpq_link_t with a reinterpret_cast.
+  // That is only valid if the mpq_t is the first member of mpq_wrapper, which is the first member of mpq_link_t,
+  // and both are standard layout, making the three pointers interconvertible.
+  static_assert(std::is_standard_layout_v<mpq_wrapper>, "mpq_wrapper must be standard layout");
+  static_assert(std::is_standard_layout_v<mpq_link_t>, "mpq_link_t must be standard layout");
+  static_assert(offsetof(mpq_wrapper, q) == 0, "the mpq_t must be the first member of mpq_wrapper");
+  static_assert(offsetof(mpq_link_t, mpq) == 0, "mpq_wrapper must be the first member of mpq_link_t");
+  // Rational stores the pointer returned by alloc() with its least significant bit set as a tag
+  static_assert(alignof(mpq_link_t) >= 2, "the least significant bit of the address must be free for the tag");
 
  public:
   /**

@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 
 /**
  * Hash specialization for GMP integer types.
@@ -88,7 +89,8 @@ inline std::size_t hash_int_pair(const std::int32_t num, const std::uint32_t den
     constexpr std::uint64_t mask[] = {0x5555555555555555, 0x3333333333333333, 0x0F0F0F0F0F0F0F0F,
                                       0x00FF00FF00FF00FF, 0x0000FFFF0000FFFF};
     constexpr std::uint64_t shift[] = {1, 2, 4, 8, 16};
-    for (int i = 4; i >= 0; --i) {
+    static_assert(std::size(mask) == std::size(shift), "mask and shift must have the same size");
+    for (std::size_t i = std::size(shift); i-- > 0;) {
       x = (x | (x << shift[i])) & mask[i];
       y = (y | (y << shift[i])) & mask[i];
     }

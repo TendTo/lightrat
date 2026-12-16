@@ -6,10 +6,12 @@
  */
 #include "lightrat/Rational.h"
 
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <ostream>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include "lightrat/MpqStore.hpp"
@@ -25,6 +27,27 @@ constexpr int INF_NUM = 1;
 constexpr int NINF_NUM = -1;
 constexpr int NAN_NUM = 0;
 constexpr int NAN_DEN = 0;
+
+// The C API and `Rational(const lightrat_t)` reinterpret a lightrat_u as a Rational.
+// This requires every Rational to be standard layout, with the lightrat_u as its only non-static data member.
+template <class R>
+constexpr bool aliases_lightrat_u() {
+  return std::is_standard_layout_v<R> && sizeof(R) == sizeof(lightrat_u) && alignof(R) == alignof(lightrat_u);
+}
+static_assert(aliases_lightrat_u<Rational<true, true>>() && aliases_lightrat_u<Rational<true, false>>() &&
+                  aliases_lightrat_u<Rational<false, true>>() && aliases_lightrat_u<Rational<false, false>>(),
+              "Rational must have the same layout as lightrat_u");
+// The tagged GMP pointer must fit in the union, and its least significant bit must overlap the least significant bit
+// of the denominator, which is always 0 for compact values.
+static_assert(sizeof(lightrat_gmp_s) <= sizeof(lightrat_32_s), "the tagged pointer must fit in the lightrat_u");
+#ifdef LIGHTRAT_WORDS_BIGENDIAN
+static_assert(std::endian::native == std::endian::big,
+              "LIGHTRAT_WORDS_BIGENDIAN is defined on a little-endian platform");
+static_assert(sizeof(lightrat_gmp_s) == sizeof(lightrat_32_s), "32-bit big-endian platforms are not supported");
+#else
+static_assert(std::endian::native == std::endian::little,
+              "Define LIGHTRAT_WORDS_BIGENDIAN when building lightrat on a big-endian platform");
+#endif
 
 #define MAX_NUMERATOR (INT32_MAX >> 1)
 #define MIN_NUMERATOR (-MAX_NUMERATOR)
