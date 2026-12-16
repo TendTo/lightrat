@@ -1,0 +1,5 @@
+# Python packages needed to build lightrat, e.g., to generate the docstrings of the Python bindings.
+# Unlike requirements.txt, which is only used for testing, they are also needed by modules depending on lightrat.
+# Update requirements_build.txt with
+#    pip-compile --generate-hashes tools/requirements_build.in
+cxxheaderparser==2.2.0

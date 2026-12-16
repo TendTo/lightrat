@@ -411,3 +411,15 @@ class TestRational:
             runner.run(test)
         assert examples >= 7
         assert runner.failures == 0
+
+    def test_docstrings_from_cpp(self):
+        # Generated from the Doxygen documentation of the C++ headers
+        assert Rational.is_zero.__doc__.startswith("Check whether the value is zero.")
+        assert "NaN is neither zero nor non-zero." in Rational.is_zero.__doc__
+        assert "Construct an infinity sentinel value." in Rational.infinity.__doc__
+        assert ":param r2: Another Rational value." in Rational.swap.__doc__
+        assert "would produce a NaN when NaN is not enabled" in nan_error.__doc__
+        assert "invalid string" in string_parsing_error.__doc__
+        # C++ code examples are not carried over
+        assert "@code" not in Rational.size.__doc__
+        assert "std::size_t" not in Rational.size.__doc__

@@ -32,7 +32,7 @@ namespace lightrat {
 namespace detail {
 /** Integral types, other than `bool`, that fit in 64 bits. */
 template <class T>
-concept small_integer = std::integral<T> && !std::same_as<std::remove_cv_t<T>, bool> && sizeof(T) <= 8;
+concept small_integer = std::integral<T> && !std::same_as<std::remove_cv_t<T>, bool> && (sizeof(T) <= 8);
 /**
  * Check whether an integer is negative, without triggering warnings for unsigned types.
  * @param value integer to check
@@ -974,15 +974,15 @@ class Rational {
   [[nodiscard]] bool is_finite() const { return !is_infinity() && !is_ninfinity() && !is_nan(); }
   /**
    * @getter{total size in bytes, rational value,
-   * If the Rational is stored in the cheap integer pair representation,
+   * If the Rational is stored in the cheap integer pair representation\,
    * this returns the size of the Rational object itself.
-   * If the rational is stored in the GMP representation,
-   * this returns the size of the Rational object plus the size of the GMP rational,
+   * If the rational is stored in the GMP representation\,
+   * this returns the size of the Rational object plus the size of the GMP rational\,
    * computed as the size of the `mpq_t` struct plus the size of the limbs currently in use
    * by the numerator and denominator.
    * Memory reserved by GMP but not in use and the bookkeeping of the internal object store are not included.
    * @code
-   * Rational r{3, 4};
+   * Rational r{3\, 4};
    * std::size_t size = r.size(); // size of the Rational object itself
    * Rational r2{"12345678901234567891/9876543210987654321"};
    * std::size_t size2 = r2.size(); // size of the Rational object plus the size of the GMP rational and its limbs
@@ -1197,11 +1197,11 @@ class Rational {
   [[nodiscard]] bool is_ratgmp() const { return (u.p.gmp & IS_RATGMP) == IS_RATGMP; }
   /**
    * @getter{mpq GMP representation, rational value,
-   * It is possible, but discouraged, to alter the value of the GMP representation
+   * It is possible\, but discouraged\, to alter the value of the GMP representation
    * by operating on the return value of this function.
-   * If you do, the value must stay finite and canonical, and you must call `normalize()` afterwards,
+   * If you do\, the value must stay finite and canonical\, and you must call `normalize()` afterwards\,
    * so that the value goes back to the compact representation if it fits.
-   * The pointer is owned by the Rational, and it is invalidated when the value is changed or destroyed.
+   * The pointer is owned by the Rational\, and it is invalidated when the value is changed or destroyed.
    * @code
    * Rational r{"12345678901234567890/1"};
    * mpq_ptr q = r.get_gmp();

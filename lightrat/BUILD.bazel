@@ -73,6 +73,15 @@ lightrat_cc_library(
     ],
 )
 
+# Headers whose documentation is turned into the docstrings of the Python bindings
+filegroup(
+    name = "documented_headers",
+    srcs = [
+        "Rational.h",
+        "errors.h",
+    ],
+)
+
 lightrat_cc_library(
     name = "lightrat",
     hdrs = ["lightrat.hpp"],

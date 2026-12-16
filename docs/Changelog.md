@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `//bindings/python/lightrat/tests:test_rational_regressions`
 - Installation guide, with all the build options and the handling of big-endian platforms
 - Python docstrings, and usage examples throughout the C++ and C documentation
+- Python: the docstrings of the members that behave as in C++ are generated from the Doxygen documentation
+  of the headers with `cxxheaderparser`, so that the two stay aligned
 - Compile-time checks of the memory layout assumed by the library
 
 ### Changed
@@ -31,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and raise `ValueError` for non-finite values
 - Python: `int()` and `compare()` raise `ValueError`/`OverflowError` for NaN and infinity
 - Python: the hash matches Python's numeric hash, so `hash(Rational(1)) == hash(1)`
+- Python: the argument of `swap()` is named `r2`, as in C++
 - The `--config=msan` build fails on undefined behaviour instead of only reporting it
 - Big-endian platforms are detected automatically, so `LIGHTRAT_WORDS_BIGENDIAN` is only needed with compilers
   that do not define `__BYTE_ORDER__`. A wrong memory layout is a compile-time error

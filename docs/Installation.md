@@ -21,6 +21,8 @@ The build can be tuned with environment variables:
 | `LIGHTRAT_BAZEL_SHUTDOWN` | If set, shut the Bazel server down after the build |
 
 The Python bindings always use `lightrat::Rational<>`, with infinity and NaN enabled.
+Building them from source, also as a Bazel dependency, downloads the Python package
+[cxxheaderparser](https://pypi.org/project/cxxheaderparser/), which extracts their docstrings from the C++ headers.
 
 ## C++ with Bazel
 
