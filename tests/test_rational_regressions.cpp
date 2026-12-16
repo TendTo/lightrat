@@ -21,7 +21,6 @@
 
 #include "lightrat/Rational.h"
 #include "lightrat/errors.h"
-#include "lightrat/hash.h"
 #include "lightrat/lightrat.h"
 
 using lightrat::errors::conversion_error;
@@ -157,18 +156,6 @@ TYPED_TEST(TestRationalRegressions, NoHashCollisionsForNegativeNumerators) {
         const R r{num, den};
         if (r.den() != static_cast<std::uint32_t>(den)) continue;  // Skip values that are not canonical
         EXPECT_TRUE(hashes.insert(r.hash()).second) << "collision for " << r;
-      }
-    }
-  }
-}
-
-TEST(TestRationalHash, HashIntPairIsInjectiveOnSample) {
-  if constexpr (sizeof(std::size_t) == sizeof(std::uint64_t)) {
-    std::unordered_set<std::size_t> hashes;
-    for (std::int32_t num : {std::numeric_limits<std::int32_t>::min(), -65537, -65536, -1, 0, 1, 65536,
-                             std::numeric_limits<std::int32_t>::max()}) {
-      for (std::uint32_t den : {0u, 1u, 2u, 65536u, std::numeric_limits<std::uint32_t>::max()}) {
-        EXPECT_TRUE(hashes.insert(lightrat::hash_int_pair(num, den)).second) << num << "/" << den;
       }
     }
   }

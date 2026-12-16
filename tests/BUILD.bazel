@@ -52,9 +52,14 @@ lightrat_cc_googletest(
     tags = ["rational"],
     deps = [
         "//lightrat:errors",
-        "//lightrat:hash",
         "//lightrat:rational",
     ],
+)
+
+lightrat_cc_googletest(
+    name = "test_hash",
+    tags = ["hash"],
+    deps = ["//lightrat:hash"],
 )
 
 lightrat_cc_googletest(
