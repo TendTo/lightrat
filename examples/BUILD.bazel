@@ -1,6 +1,12 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("@rules_python//python:defs.bzl", "py_binary")
 
+# Included in the documentation of the main module, see //docs
+exports_files([
+    "example.cpp",
+    "example.py",
+])
+
 cc_binary(
     name = "example_cpp",
     srcs = ["example.cpp"],

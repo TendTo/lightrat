@@ -5,6 +5,9 @@ doxygen(
     name = "docs",
     srcs = [
         "//:README.md",
+        # Found through example_path
+        "//examples:example.cpp",
+        "//examples:example.py",
     ] + glob([
         "_static/*",
         "filters/*",
@@ -38,7 +41,7 @@ doxygen(
     builtin_stl_support = True,
     disable_index = False,
     enable_preprocessing = True,
-    example_path = "example",
+    example_path = "examples",
     expand_as_defined = [
         "TODO",
         "LIGHTRAT_EXPLICIT_CONSTRUCTOR",
