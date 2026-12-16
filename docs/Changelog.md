@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python: `int()` and `compare()` raise `ValueError`/`OverflowError` for NaN and infinity
 - Python: the hash matches Python's numeric hash, so `hash(Rational(1)) == hash(1)`
 - The `--config=msan` build fails on undefined behaviour instead of only reporting it
+- Big-endian platforms are detected automatically, so `LIGHTRAT_WORDS_BIGENDIAN` is only needed with compilers
+  that do not define `__BYTE_ORDER__`. A wrong memory layout is a compile-time error
 
 ### Fixed
 
@@ -37,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hash collisions for negative numerators in the compact representation
 - Use-after-free when a `Rational` with static storage duration holding a GMP value is destroyed at exit
 - Undefined behaviour when handling `INT32_MIN` and `INT64_MIN`
+- Wrong memory layout on 32-bit big-endian platforms
 - Python: floats used in arithmetic and comparisons were rounded to single precision
 - Python: ints that do not fit in 64 bits were converted through floats
 - Python: `math.floor` truncated towards zero

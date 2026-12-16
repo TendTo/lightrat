@@ -6,8 +6,11 @@
  */
 #include "lightrat/Rational.h"
 
+#include <array>
 #include <bit>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <ostream>
 #include <string>
@@ -39,15 +42,22 @@ static_assert(aliases_lightrat_u<Rational<true, true>>() && aliases_lightrat_u<R
               "Rational must have the same layout as lightrat_u");
 // The tagged GMP pointer must fit in the union, and its least significant bit must overlap the least significant bit
 // of the denominator, which is always 0 for compact values.
+// Comparing the bytes of the pointer tag with the bytes of a compact value whose denominator field is 1
+// checks this for any byte order and pointer size.
 static_assert(sizeof(lightrat_gmp_s) <= sizeof(lightrat_32_s), "the tagged pointer must fit in the lightrat_u");
-#ifdef LIGHTRAT_WORDS_BIGENDIAN
-static_assert(std::endian::native == std::endian::big,
-              "LIGHTRAT_WORDS_BIGENDIAN is defined on a little-endian platform");
-static_assert(sizeof(lightrat_gmp_s) == sizeof(lightrat_32_s), "32-bit big-endian platforms are not supported");
-#else
-static_assert(std::endian::native == std::endian::little,
-              "Define LIGHTRAT_WORDS_BIGENDIAN when building lightrat on a big-endian platform");
-#endif
+constexpr bool tag_overlaps_den_lsb() {
+  lightrat_32_s s{};
+  s.den = 1;
+  const auto den_bytes = std::bit_cast<std::array<unsigned char, sizeof(lightrat_32_s)>>(s);
+  const auto tag_bytes = std::bit_cast<std::array<unsigned char, sizeof(std::intptr_t)>>(std::intptr_t{1});
+  for (std::size_t i = 0; i < tag_bytes.size(); ++i) {
+    if (tag_bytes[i] != den_bytes[i]) return false;
+  }
+  return true;
+}
+static_assert(tag_overlaps_den_lsb(),
+              "the tag bit of the GMP pointer must overlap the least significant bit of the denominator: "
+              "check that LIGHTRAT_WORDS_BIGENDIAN is defined if and only if the platform is big-endian");
 
 #define MAX_NUMERATOR (INT32_MAX >> 1)
 #define MIN_NUMERATOR (-MAX_NUMERATOR)
@@ -256,16 +266,8 @@ Rational<Infinity, NaN> Rational<Infinity, NaN>::nan() {
 }
 
 template <bool Infinity, bool NaN>
-Rational<Infinity, NaN>::Rational()
-    : u{.s{
-#ifdef LIGHTRAT_WORDS_BIGENDIAN
-          .num = 0,
-          .den = ONE_DEN,
-#else
-          .den = ONE_DEN,
-          .num = 0,
-#endif
-      }} {
+Rational<Infinity, NaN>::Rational() : u{} {
+  u.s.den = ONE_DEN;
 }
 template <bool Infinity, bool NaN>
 Rational<Infinity, NaN>::Rational(const lightrat_t rat) : Rational{} {

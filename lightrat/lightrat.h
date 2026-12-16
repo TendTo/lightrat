@@ -24,6 +24,29 @@
 #define LIGHTRAT_NOEXCEPT
 #endif
 
+/**
+ * Defined if the platform is big-endian.
+ * It is detected automatically with GCC, Clang and compatible compilers, and every MSVC target is little-endian.
+ * Define it manually only when building with a compiler that does not provide `__BYTE_ORDER__`
+ * on a big-endian platform. The library checks at compile time that the resulting layout is correct.
+ */
+#if !defined(LIGHTRAT_WORDS_BIGENDIAN) && defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__)
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define LIGHTRAT_WORDS_BIGENDIAN 1
+#endif
+#endif
+
+/**
+ * Defined if the numerator must precede the denominator in `lightrat_32_s`.
+ * The least significant bit of the tagged GMP pointer must overlap the least significant bit of the denominator.
+ * On little-endian platforms the least significant byte of the pointer comes first, so the denominator comes first.
+ * On big-endian platforms it comes last: with 64-bit pointers it is in the second 32-bit word,
+ * so the numerator comes first, while with 32-bit pointers the pointer only overlaps the first word.
+ */
+#if defined(LIGHTRAT_WORDS_BIGENDIAN) && UINTPTR_MAX > 0xFFFFFFFFu
+#define LIGHTRAT_NUM_FIRST 1
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -36,12 +59,12 @@ extern "C" {
  * The denominator is shifted left by 1 bit, so that the least significant bit can be used as a tag
  * to distinguish between the two representations.
  * The infinity, negative infinity and NaN sentinels are stored as the pairs 1/0, -1/0 and 0/0 respectively.
- * @note Define `LIGHTRAT_WORDS_BIGENDIAN` on big-endian platforms. 32-bit big-endian platforms are not supported.
+ * @note The order of the fields depends on the platform, see `LIGHTRAT_NUM_FIRST`.
  * @note Whether the infinity and NaN sentinels are available depends on whether the library was built with
  * `LIGHTRAT_INFINITY` and `LIGHTRAT_NAN` defined. If they are not, operations that would produce them abort.
  */
 typedef struct {
-#ifdef LIGHTRAT_WORDS_BIGENDIAN
+#ifdef LIGHTRAT_NUM_FIRST
   int32_t num;
   uint32_t den;
 #else
