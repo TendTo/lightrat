@@ -3,12 +3,12 @@ from lightrat import Rational
 # Construct values from pair of integers, strings or floats.
 a = Rational(1, 3)
 b = Rational("3/4")
-c = Rational(5.4)
+c = Rational(0.25)  # Floats are converted exactly
 
 print(a)  # 1/3
 print(a + b)  # 13/12
 print(a - b)  # -5/12
-print(a * c)  # 2/15
+print(a * c)  # 1/12
 print(a / b)  # 4/9
 print(a < b)  # True
 print(6.4 <= c)  # False

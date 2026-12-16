@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [NEXT.VERSION]
+## [0.0.3]
 
 ### Added
 
@@ -13,7 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   including negative denominators
 - `errors::conversion_error`, thrown by conversions that cannot represent the value
 - Python: `__ceil__` and `__trunc__`, and the `conversion_error` exception
-- Regression test suite `//tests:test_rational_regressions`
+- Regression test suites `//tests:test_rational_regressions`, `//tests:test_hash` and
+  `//bindings/python/lightrat/tests:test_rational_regressions`
+- Installation guide, with all the build options and the handling of big-endian platforms
+- Python docstrings, and usage examples throughout the C++ and C documentation
+- Compile-time checks of the memory layout assumed by the library
 
 ### Changed
 
@@ -43,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python: floats used in arithmetic and comparisons were rounded to single precision
 - Python: ints that do not fit in 64 bits were converted through floats
 - Python: `math.floor` truncated towards zero
-- Inaccurate docstrings and Quick Start outputs
+- Inaccurate docstrings and Quick Start outputs, and missing documentation for the operators
 
 ## [0.0.2]
 
@@ -67,6 +71,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
+[0.0.3]: https://github.com/TendTo/lightrat/compare/0.0.2...0.0.3
 [0.0.2]: https://github.com/TendTo/lightrat/compare/0.0.1...0.0.2
 [0.0.1]: https://github.com/TendTo/lightrat/tree/0.0.1
-[NEXT.VERSION]: https://github.com/TendTo/lightrat/compare/0.0.2...HEAD

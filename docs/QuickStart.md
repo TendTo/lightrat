@@ -145,16 +145,86 @@ assert(lightrat::Rational<>::infinity().is_infinity());
 assert(lightrat::Rational<>::nan().is_nan());
 ```
 
+## Exact conversions
+
+Values are never rounded behind your back.
+Python ints of any size and floats are converted exactly, so a float that only approximates a fraction stays distinct from it:
+
+```python
+import math
+from fractions import Fraction
+from lightrat import Rational
+
+print(Rational(2**100) + 1)          # 1267650600228229401496703205377
+print(Rational(0.1))                 # 3602879701896397/36028797018963968
+print(Rational(1, 3) == 1 / 3)       # False
+print(Rational("1/10") == 0.1)       # False
+
+# Rounding and conversions follow the usual Python rules
+print(math.floor(Rational(-7, 2)))   # -4
+print(int(Rational(-7, 2)))          # -3
+print(float(Rational(1, 4)))         # 0.25
+print(Rational(-6, 8).num, Rational(-6, 8).den)  # -3 4
+
+# The hash matches Python's numeric types, so Rationals can be mixed with them in sets and dicts
+print(hash(Rational(1, 2)) == hash(0.5) == hash(Fraction(1, 2)))  # True
+print(Rational(3) in {3})            # True
+```
+
+In C++, any integral type can be used, denominators can be negative, and conversions to integers are exact,
+throwing `lightrat::errors::conversion_error` when the value does not fit:
+
+```cpp
+using Rational = lightrat::Rational<>;
+
+Rational a{3LL, -4};                                    // -3/4
+Rational b{std::numeric_limits<std::uint64_t>::max()};  // stored with GMP
+auto i = static_cast<std::int64_t>(Rational{-7, 2});    // -3, truncated towards zero
+auto d = static_cast<double>(a);                        // -0.75
+std::string s = (b + 1).str();                          // "18446744073709551616"
+
+try {
+  auto u = static_cast<std::uint32_t>(Rational{-5});
+} catch (const lightrat::errors::conversion_error& e) {
+  std::cerr << e.what() << std::endl;  // -5 does not fit in an unsigned integer
+}
+```
+
+## Special values and strict variants
+
+Infinity and NaN follow the IEEE 754 rules of floating-point numbers:
+
+```python
+print(Rational(1) / 0)                         # inf
+print(Rational.infinity() - Rational.infinity())  # nan
+print(Rational.nan() == Rational.nan())        # False
+```
+
+In C++, the template parameters `Rational<Infinity, NaN>` can disable either special value.
+The operations that would produce it throw `lightrat::errors::infinity_error` or `lightrat::errors::nan_error` instead,
+and invalid strings throw `lightrat::errors::string_parsing_error` instead of producing NaN:
+
+```cpp
+using Strict = lightrat::Rational<false, false>;
+
+try {
+  Strict r = Strict{1} / Strict{0};
+} catch (const lightrat::errors::infinity_error& e) {
+  std::cerr << e.what() << std::endl;  // Infinity is not enabled for this Rational type.
+}
+```
+
 ## Typical operations
 
 lightrat supports the standard operations you would expect from a rational-number type:
 
-- construction from integers, strings, and floating-point values
+- construction from integers of any size, strings, and floating-point values, all converted exactly
 - exact addition, subtraction, multiplication, and division
 - comparison against other rationals, integers, strings, or floats
 - normalization and simplification of fractions, applied upon construction
-- conversion to strings and common numeric types
+- conversion to strings, integers, floating-point values and GMP types
 - detection of zero, sign, integer, infinity, and NaN states
+- hashing, consistent with equality and, in Python, with the built-in numeric types
 
 That is enough to begin using lightrat for exact numeric calculations, symbolic math helpers, and any code that needs rational arithmetic without floating-point rounding errors.
 See the [class documentation](https://tendto.github.io/lightrat/classlightrat_1_1Rational.html) to know more.

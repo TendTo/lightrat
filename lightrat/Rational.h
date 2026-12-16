@@ -1311,11 +1311,20 @@ class Rational {
    * @throw errors::conversion_error if the value is not finite or the truncated value does not fit in the type.
    */
   LIGHTRAT_EXPLICIT_CAST operator std::int32_t() const;
-  /** @copydoc operator std::int32_t() */
+  /**
+   * Convert the value to `std::uint32_t`, truncating towards zero, like the `std::int32_t` conversion.
+   * @throw errors::conversion_error if the value is not finite or the truncated value does not fit in the type.
+   */
   LIGHTRAT_EXPLICIT_CAST operator std::uint32_t() const;
-  /** @copydoc operator std::int32_t() */
+  /**
+   * Convert the value to `std::int64_t`, truncating towards zero, like the `std::int32_t` conversion.
+   * @throw errors::conversion_error if the value is not finite or the truncated value does not fit in the type.
+   */
   LIGHTRAT_EXPLICIT_CAST operator std::int64_t() const;
-  /** @copydoc operator std::int32_t() */
+  /**
+   * Convert the value to `std::uint64_t`, truncating towards zero, like the `std::int32_t` conversion.
+   * @throw errors::conversion_error if the value is not finite or the truncated value does not fit in the type.
+   */
   LIGHTRAT_EXPLICIT_CAST operator std::uint64_t() const;
   /**
    * Check whether the value is non-zero.

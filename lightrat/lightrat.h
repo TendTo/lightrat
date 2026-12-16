@@ -51,7 +51,7 @@
 #define LIGHTRAT_NOEXCEPT
 #endif
 
-/**
+/*
  * Defined if the platform is big-endian.
  * It is detected automatically with GCC, Clang and compatible compilers, and every MSVC target is little-endian.
  * Define it manually only when building with a compiler that does not provide `__BYTE_ORDER__`
@@ -63,7 +63,7 @@
 #endif
 #endif
 
-/**
+/*
  * Defined if the numerator must precede the denominator in `lightrat_32_s`.
  * The least significant bit of the tagged GMP pointer must overlap the least significant bit of the denominator.
  * On little-endian platforms the least significant byte of the pointer comes first, so the denominator comes first.
@@ -86,7 +86,8 @@ extern "C" {
  * The denominator is shifted left by 1 bit, so that the least significant bit can be used as a tag
  * to distinguish between the two representations.
  * The infinity, negative infinity and NaN sentinels are stored as the pairs 1/0, -1/0 and 0/0 respectively.
- * @note The order of the fields depends on the platform, see `LIGHTRAT_NUM_FIRST`.
+ * @note The order of the fields depends on the byte order of the platform,
+ * see the "Endianness" section of the @ref md_docs_2Installation "installation guide".
  * @note Whether the infinity and NaN sentinels are available depends on whether the library was built with
  * `LIGHTRAT_INFINITY` and `LIGHTRAT_NAN` defined. If they are not, operations that would produce them
  * call `std::terminate`, see `LIGHTRAT_NOEXCEPT`.
