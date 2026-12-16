@@ -1,3 +1,4 @@
+#include <cassert>
 #include <iostream>
 #include <lightrat/lightrat.hpp>
 
@@ -23,7 +24,7 @@ int main() {
   assert(value.is_neg());
   assert(value.is_nonzero());
   assert(!value.is_integer());
-  assert(value.abs().str() == "3/4");
+  assert(value.absed().str() == "3/4");
 
   assert(lightrat::Rational<>::infinity().is_infinity());
   assert(lightrat::Rational<>::nan().is_nan());
