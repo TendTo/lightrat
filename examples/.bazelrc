@@ -3,3 +3,6 @@ build --features=external_include_paths
 build:windows --cxxopt=/std:c++20
 build:linux --cxxopt=-std=c++20
 build:macos --cxxopt=-std=c++20
+
+# The Python bindings of lightrat are only built with this flag
+build --@lightrat//tools:enable_python_build

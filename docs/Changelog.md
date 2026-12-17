@@ -37,13 +37,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python: the hash matches Python's numeric hash, so `hash(Rational(1)) == hash(1)`.
   It is computed with 64-bit arithmetic rather than GMP, and the inverses of the most recent denominators
   are cached per thread, like `fractions.Fraction` caches its hashes, which makes it several times faster
-- Python: ints are converted to GMP without going through strings on Python 3.14 and later,
-  and `Rational(num, den)` no longer divides two Rationals, which makes the construction from large ints faster
+- Python: ints are converted to and from GMP without going through strings on Python 3.14 and later,
+  values that fit in 64 bits skip GMP entirely, and `Rational(num, den)` no longer divides two Rationals.
+  This makes the construction from large ints, `num`, `den`, `int()`, `math.floor`, `math.ceil` and `math.trunc` faster
 - Python: the argument of `swap()` is named `r2`, as in C++
 - The `--config=msan` build fails on undefined behaviour instead of only reporting it
 - Big-endian platforms are detected automatically, so `LIGHTRAT_WORDS_BIGENDIAN` is only needed with compilers
   that do not define `__BYTE_ORDER__`. A wrong memory layout is a compile-time error
-- Force `--config=py` to be enabled to build any target that depends on the python bindings
+- The Python bindings are only built with `--config=py`, or with `--@lightrat//tools:enable_python_build`
+  from a module that depends on lightrat
+- Updated dependencies: rules_python 2.5.2, rules_cc 0.2.30, rules_pkg 1.4.0, gmp 6.3.0.bcr.5
+  and depend_on_what_you_use 1.3.0
 
 ### Fixed
 
@@ -59,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python: `math.floor` truncated towards zero
 - Python: `float()` rounded towards zero, so it often differed from `float(Fraction)` by one unit in the last place,
   e.g., `float(Rational(1, 10)) != 0.1`. It now rounds to nearest, with ties to even
+- Python: the wheels install only the `lightrat` package, without the tests and the sources of the extension
 - Inaccurate docstrings and Quick Start outputs, and missing documentation for the operators
 
 ## [0.0.2]

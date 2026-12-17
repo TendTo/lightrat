@@ -59,6 +59,7 @@ git_override(
 ```
 
 Then add `@lightrat` to the `deps` of your target.
+To use the Python bindings, `@lightrat//bindings/python/lightrat`, also add `build --@lightrat//tools:enable_python_build` to your `.bazelrc`.
 
 #### Using lightrat outside Bazel
 

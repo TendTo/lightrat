@@ -35,6 +35,13 @@ bazel_dep(name = "lightrat", version = "0.0.3")
 and add `@lightrat//lightrat` to the `deps` of your target, then include `<lightrat/lightrat.hpp>`.
 See the [examples](https://github.com/TendTo/lightrat/tree/main/examples) for a complete project, including how to depend on a commit or a local path instead of the registry.
 
+To use the Python bindings from Bazel, add `@lightrat//bindings/python/lightrat` to the `deps` of a `py_binary` or `py_library`,
+and enable them in your `.bazelrc`, since they are not built by default:
+
+```bash
+build --@lightrat//tools:enable_python_build
+```
+
 ## C++ outside Bazel
 
 Install the headers and libraries into a folder of your choice:

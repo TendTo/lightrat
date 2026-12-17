@@ -491,6 +491,6 @@ def lightrat_cc_py_extension(name, srcs, copts = [], linkopts = [], linkstatic =
         features = _get_features(features),
         target_compatible_with = select({
             "//tools:python_build": [],
-        }, "Add the `--config=py` flag to build the python bindings.") if target_compatible_with == None else target_compatible_with,
+        }, "Add the `--config=py` flag to build the python bindings, or `--@lightrat//tools:enable_python_build` from a module that depends on lightrat.") if target_compatible_with == None else target_compatible_with,
         **kwargs
     )
