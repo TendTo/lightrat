@@ -4,8 +4,8 @@ Inspired by Drake's drake.bzl file https://github.com/RobotLocomotion/drake/blob
 """
 
 load("@nanobind_bazel//:build_defs.bzl", "nanobind_extension")
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_shared_library", "cc_test")
 load("@rules_cc//cc:cc_static_library.bzl", "cc_static_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_shared_library", "cc_test")
 
 # The CXX_FLAGS will be enabled for all C++ rules in the project
 # building with any linux compiler.
@@ -449,7 +449,7 @@ def lightrat_cc_googlebenchmark(
         **kwargs
     )
 
-def lightrat_cc_py_extension(name, srcs, copts = [], linkstatic = True, defines = [], features = [], **kwargs):
+def lightrat_cc_py_extension(name, srcs, copts = [], linkstatic = True, defines = [], features = [], target_compatible_with = None, **kwargs):
     """Creates a rule to declare a pybind11 extension.
 
     Args:
@@ -459,6 +459,7 @@ def lightrat_cc_py_extension(name, srcs, copts = [], linkstatic = True, defines 
         linkstatic: Whether to link statically.
         defines: A list of compiler defines used when compiling this target.
         features: A list of features to use when compiling this target and its dependents.
+        target_compatible_with: Compatibility requirements for the target.
         **kwargs: Additional arguments to pass to pybind_extension.
     """
     nanobind_extension(
@@ -468,5 +469,8 @@ def lightrat_cc_py_extension(name, srcs, copts = [], linkstatic = True, defines 
         linkstatic = _get_static(linkstatic),
         defines = _get_defines(defines),
         features = _get_features(features),
+        target_compatible_with = select({
+            "//tools:python_build": [],
+        }, "Add the `--config=py` flag to build the python bindings.") if target_compatible_with == None else target_compatible_with,
         **kwargs
     )

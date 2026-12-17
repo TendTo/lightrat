@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `--config=msan` build fails on undefined behaviour instead of only reporting it
 - Big-endian platforms are detected automatically, so `LIGHTRAT_WORDS_BIGENDIAN` is only needed with compilers
   that do not define `__BYTE_ORDER__`. A wrong memory layout is a compile-time error
+- Force `--config=py` to be enabled to build any target that depends on the python bindings
 
 ### Fixed
 
