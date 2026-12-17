@@ -95,3 +95,18 @@ pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip", dev_depen
 ]
 
 use_repo(pip, "lightrat_pypi")
+
+# Python packages needed at build time, e.g., to generate the docstrings of the Python bindings.
+# Not a dev dependency, since modules depending on lightrat's Python bindings need them too.
+pip_build = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
+
+[
+    pip_build.parse(
+        hub_name = "lightrat_build_pypi",
+        python_version = v,
+        requirements_lock = "//tools:requirements_build.txt",
+    )
+    for v in PYTHON_VERSIONS
+]
+
+use_repo(pip_build, "lightrat_build_pypi")

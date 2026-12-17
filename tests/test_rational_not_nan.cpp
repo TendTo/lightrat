@@ -142,7 +142,7 @@ TEST(TestRational, StringConstructorMatchesStringRepresentation) {
 
 TEST(TestRational, StringParsingFailures) {
   EXPECT_THROW(Rational{"nan"}, string_parsing_error);
-  EXPECT_EXIT(Rational{"0/0"}, ExitedWithError, "");
+  EXPECT_THROW(Rational{"0/0"}, nan_error);
 }
 
 TEST(TestRationalNotNaN, ConstructsAndNormalizesValues) {

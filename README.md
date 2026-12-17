@@ -7,6 +7,9 @@
 
 Lightweight library for rational numbers.
 
+In Python, it is about 2x faster than `fractions.Fraction` for arithmetic, and up to 8x for comparisons:
+see the [benchmarks](docs/Benchmarks.md).
+
 ## Installation
 
 ### Python with pip
@@ -39,7 +42,7 @@ Add lightrat to your `MODULE.bazel` and depend on it directly:
 ```bzl
 # MODULE.bazel file
 
-bazel_dep(name = "lightrat", version = "0.0.2")
+bazel_dep(name = "lightrat", version = "0.0.3")
 ```
 
 If you don't want to depend on the [Bazel package registry](https://registry.bazel.build/home) or need a not-yet-published version of this module, you can use a `git_override` by adding the following lines below bazel_dep in your MODULE.bazel file:
@@ -47,7 +50,7 @@ If you don't want to depend on the [Bazel package registry](https://registry.baz
 ```bzl
 # MODULE.bazel file
 
-bazel_dep(name = "lightrat", version = "0.0.2")
+bazel_dep(name = "lightrat", version = "0.0.3")
 git_override(
     module_name = "lightrat",
     commit = "aacc1c856c350a89a0fa9c43b9318a248d5f1781", # Commit hash you want to use
@@ -62,7 +65,7 @@ Then add `@lightrat` to the `deps` of your target.
 Clone the project and move to the root directory.
 
 ```bash
-git clone https://github.com/you/lightrat.git
+git clone https://github.com/TendTo/lightrat.git
 cd lightrat
 
 # Linux / macOS
@@ -73,6 +76,7 @@ bazel run //lightrat:install -- --destdir=%cd%\build
 ```
 
 Then add `<destdir>/include` to your include path and link against the library in `<destdir>/lib`.
+The library already contains GMP, but the GMP development headers (`gmp.h` and `gmpxx.h`) must be installed.
 For example, given the following example code in `example.cpp`:
 
 ```cpp
@@ -100,6 +104,9 @@ and run it with:
 # Linux / macOS
 LD_LIBRARY_PATH=build/lib ./example
 ```
+
+See the [installation guide](docs/Installation.md) for the available build options, linking the static library
+and the handling of big-endian platforms.
 
 > [!NOTE]  
 > You may need administrator privileges to install the library in a system-wide location (e.g., `/usr/local`), but if you do, most compilers will automatically find the library, so you won't need to specify the `-I` and `-L` flags.
@@ -181,6 +188,11 @@ genhtml --output genhtml "$(bazel info output_path)/_coverage/_coverage_report.d
 ```bash
 # Lint all the code
 bazel test //lightrat/...
+```
+
+```bash
+# Compare the Python bindings with fractions.Fraction
+bazel run --config=py //benchmarks:bench_python_fraction
 ```
 
 ```bash

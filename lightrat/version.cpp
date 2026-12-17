@@ -13,4 +13,4 @@
 #endif
 
 const char* lightrat_status_string = LIGHTRAT_PROGRAM_NAME
-    ":  " LIGHTRAT_DESCRIPTION " (version " LIGHTRAT_VERSION_STRING ") (build: " LIGHTRAT_BUILD_MODE ")";
+    ": " LIGHTRAT_DESCRIPTION " (version " LIGHTRAT_VERSION_STRING ") (build: " LIGHTRAT_BUILD_MODE ")";

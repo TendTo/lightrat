@@ -5,6 +5,9 @@ doxygen(
     name = "docs",
     srcs = [
         "//:README.md",
+        # Found through example_path
+        "//examples:example.cpp",
+        "//examples:example.py",
     ] + glob([
         "_static/*",
         "filters/*",
@@ -38,14 +41,14 @@ doxygen(
     builtin_stl_support = True,
     disable_index = False,
     enable_preprocessing = True,
-    example_path = "example",
+    example_path = "examples",
     expand_as_defined = [
         "TODO",
         "LIGHTRAT_EXPLICIT_CONSTRUCTOR",
     ],
     expand_only_predef = True,
     extract_private = True,
-    filter_patterns = ["*.md=\"bash docs/filters/markdown.sh\""],
+    filter_patterns = ["*.md=bash docs/filters/markdown.sh"],
     full_sidebar = False,
     generate_treeview = True,
     have_dot = False,
@@ -62,7 +65,6 @@ doxygen(
     ],
     html_extra_stylesheet = [
         "docs/_static/doxygen-awesome.css",
-        "docs/_static/mermaid.css",
     ],
     html_footer = "docs/_static/footer.html",
     html_header = "docs/_static/header.html",

@@ -11,8 +11,10 @@
 #include <gmpxx.h>
 
 #include <bit>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
-#include <utility>
+#include <iterator>
 
 /**
  * Hash specialization for GMP integer types.
@@ -31,12 +33,13 @@ struct std::hash<mpz_t> {
 
 /**
  * Hash specialization for GMP rational types.
- * It combines the hashes of the numerator and denominator using a bitwise XOR and a right rotation.
+ * It combines the hashes of the numerator and denominator using a bitwise XOR,
+ * after rotating the hash of the denominator right by half the width of `std::size_t`.
  */
 template <>
 struct std::hash<mpq_t> {
   size_t operator()(const mpq_t q) const noexcept {
-    return std::hash<mpz_t>()(mpq_numref(q)) ^ std::rotr(std::hash<mpz_t>()(mpq_denref(q)), sizeof(std::size_t) / 2);
+    return std::hash<mpz_t>()(mpq_numref(q)) ^ std::rotr(std::hash<mpz_t>()(mpq_denref(q)), 4 * sizeof(std::size_t));
   }
 };
 
@@ -52,51 +55,47 @@ struct std::hash<mpq_class> {
   size_t operator()(const mpq_class& q) const noexcept { return std::hash<mpq_t>()(q.get_mpq_t()); }
 };
 
+namespace lightrat {
+
 /**
- * Hash specialization for pairs of int32_t and uint32_t.
- * Depending on the size of size_t, it either combines the two 32-bit integers into a single 64-bit value,
- * interweaving their bits to avoid favoring one over the other and ensuring that the hash is unique for each pair,
- * or it uses a mixing function to combine them into a size_t hash value.
+ * Hash a pair of a 32-bit signed numerator and a 32-bit unsigned denominator.
+ * If `std::size_t` is 64 bits wide, the bits of the two integers are interleaved into a single 64-bit value,
+ * so that neither the numerator nor the denominator is favoured and every pair has a unique hash.
+ * Otherwise, the two values are combined in a 64-bit integer and mixed down to the size of `std::size_t`.
+ * @note The numerator is reinterpreted as an unsigned 32-bit value before being widened,
+ * so that negative numerators are not sign-extended into the upper half of the 64-bit value.
  * @see https://chromium.googlesource.com/chromium/src/base/+/e0998c057ffcbb6a47f867fe7e760856a8a88bc3/hash.h
  * @see https://stackoverflow.com/a/39490836
+ * @param num The numerator.
+ * @param den The denominator.
+ * @return The hash of the pair.
  */
-template <>
-struct std::hash<std::pair<std::int32_t, std::uint32_t>> {
-  size_t operator()(const std::int32_t num, const std::uint32_t den) const noexcept {
-    static constexpr std::uint64_t mask[] = {0x5555555555555555, 0x3333333333333333, 0x0F0F0F0F0F0F0F0F,
-                                             0x00FF00FF00FF00FF, 0x0000FFFF0000FFFF, 0x00000000FFFFFFFF};
-    static constexpr std::uint64_t shift[] = {1, 2, 4, 8, 16, 32};
-    static_assert(sizeof(num) == sizeof(den), "num and den must be the same size");
-    static_assert(sizeof(num) <= 5, "num and den must be at most 5 bytes");
-    static_assert(sizeof(std::size_t) >= sizeof(num), "size_t must be at least as large as num");
-
-    auto x = static_cast<std::uint64_t>(num);
-    auto y = static_cast<std::uint64_t>(den);
-    if constexpr (sizeof(std::size_t) == sizeof(num)) {  // Num and size_t are the same size, we need to combine them
-      // From Chromium
-      // https://chromium.googlesource.com/chromium/src/base/+/e0998c057ffcbb6a47f867fe7e760856a8a88bc3/hash.h
-      std::uint64_t hash64 = (x << 32) | y;
-      constexpr std::uint64_t odd_random = 481046412LL << 32 | 1025306955LL;
-      constexpr std::uint32_t shift_random = 10121U << 16;
-      hash64 *= odd_random + shift_random;
-      return static_cast<std::size_t>(hash64 >> (8 * (sizeof(std::uint64_t) - sizeof(size_t))));
-    } else {
-      // From StackOverflow - https://stackoverflow.com/a/39490836
-      // In principle, we could just do `return (x << 32) | y;`,
-      // but by interweaving the bits we do not favor the denominator too strongly over the numerator.
-      // Depending on the implementation of the hash table,
-      // this could save a lot of space at the cost of a few more CPU cycles.
-      for (std::size_t i = sizeof(num); i > 0; i--) {
-        x = (x | (x << shift[i])) & mask[i];
-        y = (y | (y << shift[i])) & mask[i];
-      }
-      x = (x | (x << shift[0])) & mask[0];
-      y = (y | (y << shift[0])) & mask[0];
-
-      return x | (y << 1);
+inline std::size_t hash_int_pair(const std::int32_t num, const std::uint32_t den) noexcept {
+  static_assert(sizeof(std::size_t) == 4 || sizeof(std::size_t) == 8, "size_t must be either 32 or 64 bits");
+  auto x = static_cast<std::uint64_t>(static_cast<std::uint32_t>(num));
+  auto y = static_cast<std::uint64_t>(den);
+  if constexpr (sizeof(std::size_t) == sizeof(std::uint32_t)) {
+    // From Chromium: multiply by an odd random number, add a random number and take the upper bits.
+    const std::uint64_t hash64 = (x << 32) | y;
+    constexpr std::uint64_t odd_random = 481046412ULL << 32 | 1025306955ULL;
+    constexpr std::uint32_t shift_random = 10121U << 16;
+    return static_cast<std::size_t>((hash64 * odd_random + shift_random) >> 32);
+  } else {
+    // Interleave the bits of x and y (Morton code).
+    // In principle, we could just do `return (x << 32) | y;`,
+    // but by interweaving the bits we do not favour the denominator too strongly over the numerator.
+    // Depending on the implementation of the hash table,
+    // this could save a lot of space at the cost of a few more CPU cycles.
+    constexpr std::uint64_t mask[] = {0x5555555555555555, 0x3333333333333333, 0x0F0F0F0F0F0F0F0F,
+                                      0x00FF00FF00FF00FF, 0x0000FFFF0000FFFF};
+    constexpr std::uint64_t shift[] = {1, 2, 4, 8, 16};
+    static_assert(std::size(mask) == std::size(shift), "mask and shift must have the same size");
+    for (std::size_t i = std::size(shift); i-- > 0;) {
+      x = (x | (x << shift[i])) & mask[i];
+      y = (y | (y << shift[i])) & mask[i];
     }
+    return static_cast<std::size_t>(x | (y << 1));
   }
-  size_t operator()(const std::pair<std::int32_t, std::uint32_t>& p) const noexcept {
-    return (*this)(p.first, p.second);
-  }
-};
+}
+
+}  // namespace lightrat

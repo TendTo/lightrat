@@ -22,8 +22,9 @@ inline void mpq_set_i64(mpq_ptr q, const std::int64_t num, const std::uint64_t d
     mpq_set_si(q, static_cast<long>(num), static_cast<unsigned long>(den));             // NOLINT(runtime/int)
   } else {
     mpz_ptr num_q = mpq_numref(q);
-    const std::int64_t abs_num = std::abs(num);
-    mpz_import(num_q, 1, 1, sizeof(num), 0, 0, &abs_num);
+    // Compute the magnitude in unsigned arithmetic, so that INT64_MIN does not overflow
+    const std::uint64_t abs_num = num < 0 ? 0 - static_cast<std::uint64_t>(num) : static_cast<std::uint64_t>(num);
+    mpz_import(num_q, 1, 1, sizeof(abs_num), 0, 0, &abs_num);
     if (num < 0) mpz_neg(num_q, num_q);
     mpz_import(mpq_denref(q), 1, 1, sizeof(den), 0, 0, &den);
   }

@@ -3,6 +3,7 @@ load("//tools:rules_cc.bzl", "lightrat_cc_py_extension")
 load("@nanobind_bazel//:build_defs.bzl", "nanobind_stubgen")
 
 package(default_visibility = [
+    "//benchmarks:__subpackages__",
     "//bindings/python/lightrat:__subpackages__",
     "//lightrat:__subpackages__",
     "//tests:__subpackages__",
@@ -10,8 +11,22 @@ package(default_visibility = [
 
 lightrat_cc_py_extension(
     name = "_lightrat",
-    srcs = ["_lightrat.cpp"],
+    srcs = [
+        "_lightrat.cpp",
+        ":doxygen_docstrings",
+    ],
     deps = ["//lightrat"],
+)
+
+# Generate the docstrings of the Python bindings from the documentation of the C++ headers,
+# so that the two are always aligned
+genrule(
+    name = "doxygen_docstrings",
+    srcs = ["//lightrat:documented_headers"],
+    outs = ["doxygen_docstrings.h"],
+    cmd = "$(location //tools:doxygen_docstring_extractor) $(SRCS) $(OUTS)",
+    cmd_bat = "$(location //tools:doxygen_docstring_extractor) $(SRCS) $(OUTS)",
+    tools = ["//tools:doxygen_docstring_extractor"],
 )
 
 py_library(

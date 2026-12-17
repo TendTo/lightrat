@@ -1,5 +1,6 @@
 """Benchmarks for the lightrat library."""
 
+load("@rules_python//python:defs.bzl", "py_binary")
 load("//tools:rules_cc.bzl", "lightrat_cc_googlebenchmark", "lightrat_cc_library")
 
 lightrat_cc_library(
@@ -63,4 +64,18 @@ lightrat_cc_googlebenchmark(
         "@gmp",
         "@gmp//:gmpxx",
     ],
+)
+
+# Compare lightrat.Rational with Python's fractions.Fraction.
+# Run with `bazel run --config=py //benchmarks:bench_python_fraction`
+py_binary(
+    name = "bench_python_fraction",
+    srcs = ["bench_python_fraction.py"],
+    main = "bench_python_fraction.py",
+    python_version = "PY3",
+    target_compatible_with = select({
+        "//tools:python_build": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = ["//bindings/python/lightrat:lightrat_lib"],
 )

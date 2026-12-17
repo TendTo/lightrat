@@ -38,6 +38,8 @@ build:msan --cxxopt=-fno-common
 build:msan --cxxopt=-fsanitize=leak
 build:msan --cxxopt=-fsanitize=address
 build:msan --cxxopt=-fsanitize=undefined
+# Make any undefined behaviour fail the tests, instead of just printing a message
+build:msan --cxxopt=-fno-sanitize-recover=all
 build:msan --cxxopt=-fsanitize-address-use-after-scope
 build:msan --cxxopt=-O0
 build:msan --cxxopt=-fno-stack-protector

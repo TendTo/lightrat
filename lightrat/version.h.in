@@ -7,12 +7,25 @@
  */
 #pragma once
 
+/** Name of the library. */
 #define LIGHTRAT_PROGRAM_NAME     "@LIGHTRAT_NAME@"
+/** Version of the library as a string, e.g., `"0.0.3"`. */
 #define LIGHTRAT_VERSION_STRING   "@LIGHTRAT_VERSION@"
+/** Version of the library as an unquoted token. Use `LIGHTRAT_VERSION_STRING` or the numeric components instead. */
 #define LIGHTRAT_VERSION_FULL      @LIGHTRAT_VERSION@
+/** Major version of the library, as an integer. */
 #define LIGHTRAT_VERSION_MAJOR     @LIGHTRAT_VERSION_MAJOR@
+/** Minor version of the library, as an integer. */
 #define LIGHTRAT_VERSION_MINOR     @LIGHTRAT_VERSION_MINOR@
+/** Patch version of the library, as an integer. */
 #define LIGHTRAT_VERSION_REVISION  @LIGHTRAT_VERSION_PATCH@
+/** Short description of the library. */
 #define LIGHTRAT_DESCRIPTION      "@LIGHTRAT_DESCRIPTION@"
 
-extern const char* lightrat_status_string;  ///< String identifying the build version and mode
+/**
+ * String identifying the version of the library and the mode it was built in.
+ * @code
+ * std::cout << lightrat_status_string << std::endl;
+ * @endcode
+ */
+extern const char* lightrat_status_string;

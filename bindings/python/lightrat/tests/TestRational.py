@@ -1,5 +1,7 @@
+import doctest
 import math
 import pickle
+from fractions import Fraction
 
 from lightrat import Rational, infinity_error, nan_error, string_parsing_error
 
@@ -346,18 +348,18 @@ class TestRational:
         assert math.isinf(float(Rational.infinity()))
         assert math.isnan(float(Rational.nan()))
 
-    def test_no_hash_collision_int_pairs(self):
-        collisions = {}
-        for num in range(-1000, 1001):
-            for den in range(1, 1001):
-                pair = (num, den)
-                hash_value = hash(pair)
-                if hash_value not in collisions:
-                    collisions[hash_value] = [0, []]
-                if pair in collisions[hash_value][1]:
-                    collisions[hash_value][0] += 1
-                    collisions[hash_value][1].append(pair)
-        assert sum(count for count, _ in collisions.values() if count > 1) == 0
+    def test_few_hash_collisions_int_pairs(self):
+        # The hash follows Python's numeric hash, which is modular and therefore not collision-free
+        hashes = set()
+        values = 0
+        for num in range(-300, 301):
+            for den in range(1, 301):
+                if math.gcd(num, den) != 1:
+                    continue
+                values += 1
+                hashes.add(hash(Rational(num, den)))
+                assert hash(Rational(num, den)) == hash(Fraction(num, den))
+        assert values - len(hashes) <= values // 1000
 
     def test_dunder_methods(self):
         assert hash(Rational(1, 2)) == hash(Rational(30, 60))
@@ -399,3 +401,25 @@ class TestRational:
         unpickled = pickle.loads(pickled)
         assert unpickled.is_nan
         assert r.is_nan
+
+    def test_docstring_examples(self):
+        finder = doctest.DocTestFinder(exclude_empty=True)
+        runner = doctest.DocTestRunner()
+        examples = 0
+        for test in finder.find(Rational, "Rational", module=False, globs={"Rational": Rational}):
+            examples += len(test.examples)
+            runner.run(test)
+        assert examples >= 7
+        assert runner.failures == 0
+
+    def test_docstrings_from_cpp(self):
+        # Generated from the Doxygen documentation of the C++ headers
+        assert Rational.is_zero.__doc__.startswith("Check whether the value is zero.")
+        assert "NaN is neither zero nor non-zero." in Rational.is_zero.__doc__
+        assert "Construct an infinity sentinel value." in Rational.infinity.__doc__
+        assert ":param r2: Another Rational value." in Rational.swap.__doc__
+        assert "would produce a NaN when NaN is not enabled" in nan_error.__doc__
+        assert "invalid string" in string_parsing_error.__doc__
+        # C++ code examples are not carried over
+        assert "@code" not in Rational.size.__doc__
+        assert "std::size_t" not in Rational.size.__doc__

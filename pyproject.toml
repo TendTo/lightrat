@@ -46,6 +46,11 @@ test = ["pytest"]
 
 [tool.setuptools]
 package-dir = { "" = "bindings/python" }
+# Only install the lightrat package, without the tests
+packages = ["lightrat"]
+# The sources of the extension (e.g., _lightrat.cpp and BUILD.bazel) are included in the sdist, to build it,
+# but they are not installed. The extension, its stubs and py.typed are added by the build_ext command of setup.py
+include-package-data = false
 
 [project.scripts]
 lightrat = "lightrat.__main__:main"
