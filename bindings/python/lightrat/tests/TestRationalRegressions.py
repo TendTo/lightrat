@@ -1,6 +1,9 @@
 """Regression tests for bugs found during code review."""
 
+import concurrent.futures
 import math
+import random
+import sys
 from fractions import Fraction
 
 import pytest
@@ -178,3 +181,104 @@ class TestRationalRegressions:
     def test_conversion_error_type(self):
         assert issubclass(conversion_error, numerical_error)
         assert issubclass(conversion_error, ArithmeticError)
+
+    # float() used to round towards zero, so it often differed from float(Fraction) by one unit in the last place.
+    @pytest.mark.parametrize(
+        "num,den",
+        [
+            (1, 10),
+            (1, 3),
+            (-2, 3),
+            (123456789, 234567891),
+            (2**53 + 1, 1),  # Tie, rounded to even
+            (2**53 + 3, 1),  # Tie, rounded to even
+            (-(2**54) - 6, 1),
+            (10**30 + 1, 3),
+            (1, 10**30 + 7),
+            (2**1024 - 2**971, 1),  # Largest double
+            (1, 2**1074),  # Smallest subnormal
+            (3, 2**1075),  # Subnormal, rounded up
+            (1, 2**1075),  # Tie between 0 and the smallest subnormal, rounded to even
+            (1, 2**1076),  # Rounded to 0
+            (2**1000 + 1, 2**2000 - 1),  # Subnormal, from GMP values
+        ],
+    )
+    def test_float_rounds_to_nearest(self, num, den):
+        assert float(Rational(num, den)) == float(Fraction(num, den))
+
+    def test_float_rounds_to_nearest_random(self):
+        rng = random.Random(0)
+        for bits in (8, 29, 30, 31, 53, 64, 200):
+            for _ in range(2000):
+                num, den = rng.randint(-(2**bits), 2**bits), rng.randint(1, 2**bits)
+                assert float(Rational(num, den)) == float(Fraction(num, den)), (num, den)
+
+    def test_float_special_values(self):
+        assert float(Rational(0)) == 0.0
+        assert float(Rational(2**1024)) == math.inf
+        assert float(Rational(-(2**1024))) == -math.inf
+        assert float(Rational.infinity()) == math.inf
+        assert float(Rational.ninfinity()) == -math.inf
+        assert math.isnan(float(Rational.nan()))
+
+    def test_hash_matches_python_numbers_random(self):
+        rng = random.Random(1)
+        for bits in (4, 16, 30, 31, 61, 62, 64, 200):
+            for _ in range(2000):
+                num, den = rng.randint(-(2**bits), 2**bits), rng.randint(1, 2**bits)
+                assert hash(Rational(num, den)) == hash(Fraction(num, den)), (num, den)
+        # Denominators that are multiples of the modulus have the hash of infinity
+        modulus = sys.hash_info.modulus
+        for num, den in ((1, modulus), (-3, 2 * modulus), (2**100 + 1, modulus * 2**70), (modulus, modulus * 3)):
+            assert hash(Rational(num, den)) == hash(Fraction(num, den)), (num, den)
+
+    # The inverses of the denominators are cached per thread: the cached ones must give the same hashes
+    def test_hash_cache(self):
+        rng = random.Random(3)
+        dens = [rng.randint(2, 2**bits) for bits in (8, 30, 64, 200) for _ in range(300)]
+        values = [(rng.randint(-(2**40), 2**40), den) for den in dens]
+        expected = [hash(Fraction(num, den)) for num, den in values]
+        for _ in range(3):  # The first pass fills the cache, the others mostly hit it or replace its entries
+            assert [hash(Rational(num, den)) for num, den in values] == expected
+            rng.shuffle(values)
+            expected = [hash(Fraction(num, den)) for num, den in values]
+
+    def test_hash_cache_threads(self):
+        rng = random.Random(4)
+        values = [(rng.randint(-(2**70), 2**70), rng.randint(1, 2**rng.choice((10, 30, 70)))) for _ in range(2000)]
+        rationals = [Rational(num, den) for num, den in values]
+        expected = [hash(Fraction(num, den)) for num, den in values]
+
+        def check(offset: int) -> bool:
+            order = list(range(len(values)))
+            random.Random(offset).shuffle(order)
+            return all(hash(rationals[i]) == expected[i] for _ in range(5) for i in order)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            assert all(pool.map(check, range(8)))
+
+    @pytest.mark.parametrize(
+        "num,den",
+        [
+            (-(2**63), 1),
+            (2**63 - 1, -(2**63)),
+            (2**63, 2**64 - 1),
+            (-(2**64), 2**63),
+            (18446744073709551557, 18446744073709551533),
+            (-(10**40), -(10**20)),
+            (6, -(2**70)),
+        ],
+    )
+    def test_construction_from_ints(self, num, den):
+        assert Rational(num, den) == rat(Fraction(num, den))
+        assert Rational(num, den).num == Fraction(num, den).numerator
+        assert Rational(num, den).den == Fraction(num, den).denominator
+
+    def test_construction_from_ints_random(self):
+        rng = random.Random(2)
+        for bits in (30, 62, 63, 64, 65, 300):
+            for _ in range(500):
+                num, den = rng.randint(-(2**bits), 2**bits), rng.choice([-1, 1]) * rng.randint(1, 2**bits)
+                f = Fraction(num, den)
+                r = Rational(num, den)
+                assert (r.num, r.den) == (f.numerator, f.denominator), (num, den)

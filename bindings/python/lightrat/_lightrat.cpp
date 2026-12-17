@@ -13,9 +13,16 @@
 #include <nanobind/operators.h>
 #include <nanobind/stl/string.h>
 
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cfloat>
+#include <cmath>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <string>
+#include <utility>
 
 #include "bindings/python/lightrat/doxygen_docstrings.h"
 #include "lightrat/Rational.h"
@@ -63,20 +70,50 @@ namespace {
 
 std::uint64_t py_hash_modulus = 0;  ///< sys.hash_info.modulus
 Py_hash_t py_hash_inf = 0;          ///< sys.hash_info.inf
+/**
+ * Whether the hash of compact values can be computed with 64-bit arithmetic.
+ * True for the moduli used by CPython, 2^61 - 1 and 2^31 - 1, which are primes larger than any compact denominator.
+ */
+bool py_hash_fast = false;
+/** Whether the hash of GMP values can be computed with 64-bit arithmetic, which needs the modulus to fit in a long. */
+bool py_hash_fast_gmp = false;
 
 /**
  * Convert a Python int to a GMP integer, exactly.
- * Uses base 16, which is not subject to the limit Python imposes on the number of digits of int-to-str conversions.
+ * Before Python 3.14, it goes through base 16,
+ * which is not subject to the limit Python imposes on the number of digits of int-to-str conversions.
  * @param value Python int
  * @return the GMP integer with the same value
  */
 mpz_class mpz_from_int(const nb::handle value) {
+#if PY_VERSION_HEX >= 0x030E0000
+  // Python 3.14 can export the digits of an int, which GMP imports directly (PEP 757)
+  PyLongExport exported;
+  if (PyLong_Export(value.ptr(), &exported) != 0) throw nb::python_error();
+  mpz_class z;
+  if (exported.digits == nullptr) {
+    // The value fits in 64 bits. Import its magnitude, since `long` has only 32 bits on Windows.
+    // Negating it as unsigned also works for the minimum value
+    auto magnitude = static_cast<std::uint64_t>(exported.value);
+    if (exported.value < 0) magnitude = 0 - magnitude;
+    mpz_import(z.get_mpz_t(), 1, -1, sizeof(magnitude), 0, 0, &magnitude);
+    if (exported.value < 0) mpz_neg(z.get_mpz_t(), z.get_mpz_t());
+    return z;
+  }
+  static const PyLongLayout* const layout = PyLong_GetNativeLayout();
+  mpz_import(z.get_mpz_t(), static_cast<std::size_t>(exported.ndigits), layout->digits_order, layout->digit_size,
+             layout->digit_endianness, layout->digit_size * 8 - layout->bits_per_digit, exported.digits);
+  if (exported.negative) mpz_neg(z.get_mpz_t(), z.get_mpz_t());
+  PyLong_FreeExport(&exported);
+  return z;
+#else
   const nb::str hex = nb::steal<nb::str>(PyNumber_ToBase(value.ptr(), 16));
   if (!hex.is_valid()) throw nb::python_error();
   mpz_class z;
   // PyNumber_ToBase produces strings like "0x1f" or "-0x1f", which GMP understands with base 0
   if (z.set_str(hex.c_str(), 0) != 0) throw nb::value_error("cannot convert the integer to a Rational");
   return z;
+#endif
 }
 
 /**
@@ -113,7 +150,15 @@ Rational rational_from_int(const nb::int_& value) {
  * @return the Rational `num / den`
  */
 Rational rational_from_ints(const nb::int_& num, const nb::int_& den) {
-  return rational_from_int(num) / rational_from_int(den);
+  int overflow = 0;
+  const long long n = PyLong_AsLongLongAndOverflow(num.ptr(), &overflow);  // NOLINT(runtime/int)
+  if (n == -1 && overflow == 0 && PyErr_Occurred()) throw nb::python_error();
+  if (overflow == 0) {
+    const long long d = PyLong_AsLongLongAndOverflow(den.ptr(), &overflow);  // NOLINT(runtime/int)
+    if (d == -1 && overflow == 0 && PyErr_Occurred()) throw nb::python_error();
+    if (overflow == 0) return Rational{static_cast<std::int64_t>(n), static_cast<std::int64_t>(d)};
+  }
+  return Rational{mpz_from_int(num), mpz_from_int(den)};
 }
 
 /**
@@ -173,6 +218,136 @@ nb::int_ round_to_int(const Rational& r, const Rounding rounding) {
 }
 
 /**
+ * Compute `(a * b) mod m` without overflowing 64 bits.
+ * @pre `a < m`, `b < m` and `m < 2^63`
+ * @param a first factor
+ * @param b second factor
+ * @param m modulus
+ * @return `(a * b) mod m`
+ */
+std::uint64_t mul_mod(std::uint64_t a, std::uint64_t b, const std::uint64_t m) {
+#ifdef __SIZEOF_INT128__
+  __extension__ typedef unsigned __int128 uint128;  // __extension__ silences -Wpedantic
+  return static_cast<std::uint64_t>(static_cast<uint128>(a) * b % m);
+#else
+  // Double and add, without branching on the bits of a, which are unpredictable
+  std::uint64_t result = 0;
+  for (; a != 0; a >>= 1) {
+    result += b & (0 - (a & 1));
+    result -= m & (0 - static_cast<std::uint64_t>(result >= m));
+    b <<= 1;
+    b -= m & (0 - static_cast<std::uint64_t>(b >= m));
+  }
+  return result;
+#endif
+}
+
+/**
+ * Compute the inverse of `a` modulo `m` with the extended Euclidean algorithm.
+ * @pre `0 < a < m < 2^63` and `m` is prime
+ * @param a value to invert
+ * @param m modulus
+ * @return `x` such that `(a * x) mod m == 1`
+ */
+std::uint64_t inv_mod(const std::uint64_t a, const std::uint64_t m) {
+  // The Bezout coefficients are bounded by m, so they fit in 64 bits
+  std::int64_t t = 0, new_t = 1;
+  std::uint64_t r = m, new_r = a;
+  while (new_r != 0) {
+    const std::uint64_t q = r / new_r;
+    t = std::exchange(new_t, t - static_cast<std::int64_t>(q) * new_t);
+    r = std::exchange(new_r, r - q * new_r);
+  }
+  return t < 0 ? static_cast<std::uint64_t>(t + static_cast<std::int64_t>(m)) : static_cast<std::uint64_t>(t);
+}
+
+/**
+ * Compute the inverse of `den` modulo the hash modulus, remembering the most recent ones.
+ * The inverse is almost all the cost of the hash, and the same denominators are often hashed again.
+ * Similarly, `fractions.Fraction` caches its hashes.
+ * The cache is per thread, so it needs no locking, even with free-threaded Python.
+ * @pre `0 < den < py_hash_modulus`
+ * @param den denominator, reduced modulo the hash modulus
+ * @return the inverse of `den` modulo the hash modulus
+ */
+std::uint64_t hash_inverse(const std::uint64_t den) {
+  struct Entry {
+    std::uint64_t den = 0;  // 0 is never a valid denominator, so it marks the empty entries
+    std::uint64_t inv = 0;
+  };
+  static thread_local std::array<Entry, 256> cache{};
+  // Fibonacci hashing: the top 8 bits of the product spread the denominators over the entries
+  Entry& entry = cache[(den * 0x9E3779B97F4A7C15u) >> 56];
+  if (entry.den != den) entry = {den, inv_mod(den, py_hash_modulus)};
+  return entry.inv;
+}
+
+/**
+ * Divide two GMP integers, rounding the quotient to the nearest double, with ties to even.
+ * It is the algorithm of Python's int / int, so the result matches `float(fractions.Fraction(num, den))`,
+ * while `mpq_get_d` and `static_cast<double>(Rational)` round towards zero.
+ * Quotients too large for a double produce an infinity.
+ * @pre `den > 0`
+ * @param num numerator
+ * @param den denominator
+ * @return the double nearest to `num / den`
+ */
+double divide_to_double(mpz_srcptr num, mpz_srcptr den) {
+  if (mpz_sgn(num) == 0) return 0.0;
+  const bool negative = mpz_sgn(num) < 0;
+  const auto num_bits = static_cast<long>(mpz_sizeinbase(num, 2));  // NOLINT(runtime/int)
+  const auto den_bits = static_cast<long>(mpz_sizeinbase(den, 2));  // NOLINT(runtime/int)
+  // 2^(diff - 1) < |num| / den < 2^(diff + 1)
+  const long diff = num_bits - den_bits;  // NOLINT(runtime/int)
+  constexpr double infinity = std::numeric_limits<double>::infinity();
+  if (diff > DBL_MAX_EXP) return negative ? -infinity : infinity;
+  if (diff < DBL_MIN_EXP - DBL_MANT_DIG - 1) return negative ? -0.0 : 0.0;
+
+  // Compute q = floor(|num| / den / 2^shift), which has DBL_MANT_DIG + 2 or 3 bits, or fewer if subnormal
+  const long shift = std::max(diff, long{DBL_MIN_EXP}) - DBL_MANT_DIG - 2;  // NOLINT(runtime/int)
+  mpz_class q, r, a;
+  mpz_abs(a.get_mpz_t(), num);
+  if (shift <= 0) {
+    mpz_mul_2exp(a.get_mpz_t(), a.get_mpz_t(), static_cast<mp_bitcnt_t>(-shift));
+    mpz_tdiv_qr(q.get_mpz_t(), r.get_mpz_t(), a.get_mpz_t(), den);
+  } else {
+    mpz_class b;
+    mpz_mul_2exp(b.get_mpz_t(), den, static_cast<mp_bitcnt_t>(shift));
+    mpz_tdiv_qr(q.get_mpz_t(), r.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t());
+  }
+  std::uint64_t mantissa = 0;
+  mpz_export(&mantissa, nullptr, -1, sizeof(mantissa), 0, 0, q.get_mpz_t());
+  if (mpz_sgn(r.get_mpz_t()) != 0) mantissa |= 1;  // Sticky bit, so that inexact quotients are never ties
+
+  // Round away the extra bits, at least 2, which the double cannot hold
+  const long mantissa_bits = std::bit_width(mantissa);                                     // NOLINT(runtime/int)
+  const long extra = std::max(mantissa_bits, long{DBL_MIN_EXP} - shift) - DBL_MANT_DIG;  // NOLINT(runtime/int)
+  const std::uint64_t half = std::uint64_t{1} << (extra - 1);
+  const std::uint64_t low = mantissa & ((half << 1) - 1);
+  mantissa -= low;
+  if (low > half || (low == half && (mantissa & (half << 1)) != 0)) mantissa += half << 1;
+
+  // The conversion of the mantissa is exact, while ldexp produces an infinity on overflow
+  const double result = std::ldexp(static_cast<double>(mantissa), static_cast<int>(shift));
+  return negative ? -result : result;
+}
+
+/**
+ * Convert a Rational to the nearest double, with ties to even, like `float(fractions.Fraction)`.
+ * @param r Rational to convert
+ * @return the double nearest to the value
+ */
+double to_float(const Rational& r) {
+  if (!r.is_finite()) return static_cast<double>(r);
+#if FLT_EVAL_METHOD == 0
+  // Compact numerators and denominators are exact as doubles, and IEEE division rounds to nearest
+  if (r.is_rat32()) return static_cast<double>(r.num()) / static_cast<double>(r.den());
+#endif
+  if (r.is_ratgmp()) return divide_to_double(r.gmp_num(), r.gmp_den());
+  return divide_to_double(numerator(r).get_mpz_t(), denominator(r).get_mpz_t());
+}
+
+/**
  * Hash a Rational consistently with Python's numeric hash,
  * so that `hash(Rational(x)) == hash(x)` for any int, float or fractions.Fraction `x` with the same value.
  * @see https://docs.python.org/3/library/stdtypes.html#hashing-of-numeric-types
@@ -187,6 +362,24 @@ Py_hash_t py_hash(const Rational& r) {
   Py_hash_t result;
   if (r.is_rat32() && r.den() == 1) {
     result = r.num();  // |num| < 2^30 < modulus
+  } else if (r.is_rat32() ? py_hash_fast : py_hash_fast_gmp) {
+    // Reduce |num| and den modulo the modulus, which is a prime. Compact values are already smaller than it
+    std::uint64_t num_mod, den_mod;
+    bool negative;
+    if (r.is_rat32()) {
+      negative = r.num() < 0;
+      num_mod = static_cast<std::uint64_t>(negative ? -std::int64_t{r.num()} : std::int64_t{r.num()});
+      den_mod = r.den();
+    } else {
+      negative = mpz_sgn(r.gmp_num()) < 0;
+      const auto modulus = static_cast<unsigned long>(py_hash_modulus);  // NOLINT(runtime/int)
+      num_mod = mpz_tdiv_ui(r.gmp_num(), modulus);                       // Remainder of |num|
+      den_mod = mpz_tdiv_ui(r.gmp_den(), modulus);
+    }
+    const Py_hash_t h = den_mod == 0  // The denominator is a multiple of the modulus
+                            ? py_hash_inf
+                            : static_cast<Py_hash_t>(mul_mod(num_mod, hash_inverse(den_mod), py_hash_modulus));
+    result = negative ? -h : h;
   } else {
     mpz_class modulus;
     mpz_import(modulus.get_mpz_t(), 1, -1, sizeof(py_hash_modulus), 0, 0, &py_hash_modulus);
@@ -282,6 +475,8 @@ NB_MODULE(_lightrat, m) {
   const nb::object hash_info = nb::module_::import_("sys").attr("hash_info");
   py_hash_modulus = nb::cast<std::uint64_t>(hash_info.attr("modulus"));
   py_hash_inf = nb::cast<Py_hash_t>(hash_info.attr("inf"));
+  py_hash_fast = py_hash_modulus == (std::uint64_t{1} << 61) - 1 || py_hash_modulus == (std::uint64_t{1} << 31) - 1;
+  py_hash_fast_gmp = py_hash_fast && py_hash_modulus <= std::numeric_limits<unsigned long>::max();  // NOLINT
 
   auto RationalClass = nb::class_<Rational>(m, "Rational", R"doc(Exact rational number.
 
@@ -463,7 +658,7 @@ True)doc")
       .def("__int__", [](const Rational& self) { return round_to_int(self, Rounding::Trunc); })
       .def("__len__", &Rational::size)
       .def("__bool__", [](const Rational& self) { return static_cast<bool>(self); })
-      .def("__float__", [](const Rational& self) { return static_cast<double>(self); })
+      .def("__float__", &to_float)
       .def("__str__", &Rational::str)
       .def("__repr__", &Rational::str)
       .def("__getstate__", &Rational::str)

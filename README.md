@@ -7,6 +7,9 @@
 
 Lightweight library for rational numbers.
 
+In Python, it is about 2x faster than `fractions.Fraction` for arithmetic, and up to 8x for comparisons:
+see the [benchmarks](docs/Benchmarks.md).
+
 ## Installation
 
 ### Python with pip
@@ -185,6 +188,11 @@ genhtml --output genhtml "$(bazel info output_path)/_coverage/_coverage_report.d
 ```bash
 # Lint all the code
 bazel test //lightrat/...
+```
+
+```bash
+# Compare the Python bindings with fractions.Fraction
+bazel run --config=py //benchmarks:bench_python_fraction
 ```
 
 ```bash

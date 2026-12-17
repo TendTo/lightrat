@@ -3,6 +3,7 @@ load("//tools:rules_cc.bzl", "lightrat_cc_py_extension")
 load("@nanobind_bazel//:build_defs.bzl", "nanobind_stubgen")
 
 package(default_visibility = [
+    "//benchmarks:__subpackages__",
     "//bindings/python/lightrat:__subpackages__",
     "//lightrat:__subpackages__",
     "//tests:__subpackages__",
