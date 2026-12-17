@@ -449,13 +449,27 @@ def lightrat_cc_googlebenchmark(
         **kwargs
     )
 
-def lightrat_cc_py_extension(name, srcs, copts = [], linkstatic = True, defines = [], features = [], target_compatible_with = None, **kwargs):
+# CPython symbols that the macOS linker must leave undefined, to be resolved by the interpreter at import time.
+# On macOS, nanobind does not use `-undefined dynamic_lookup`, but passes the linker an explicit list of the
+# CPython symbols that may stay undefined (https://github.com/wjakob/nanobind/blob/master/cmake/darwin-ld-cpython.sym).
+# That list lags behind new CPython releases, so any symbol we use that is not in it yet must be added here,
+# or linking fails with "Undefined symbols for architecture arm64".
+# Remove an entry once the nanobind version we depend on lists it.
+_PY_EXTRA_DARWIN_UNDEFINED_SYMBOLS = [
+    # PEP 757 (Python 3.14), used by mpz_from_int in _lightrat.cpp
+    "PyLong_Export",
+    "PyLong_FreeExport",
+    "PyLong_GetNativeLayout",
+]
+
+def lightrat_cc_py_extension(name, srcs, copts = [], linkopts = [], linkstatic = True, defines = [], features = [], target_compatible_with = None, **kwargs):
     """Creates a rule to declare a pybind11 extension.
 
     Args:
         name: The name of the extension.
         srcs: A list of source files to compile.
         copts: A list of compiler options.
+        linkopts: A list of linker options.
         linkstatic: Whether to link statically.
         defines: A list of compiler defines used when compiling this target.
         features: A list of features to use when compiling this target and its dependents.
@@ -466,6 +480,10 @@ def lightrat_cc_py_extension(name, srcs, copts = [], linkstatic = True, defines 
         name = name,
         srcs = srcs,
         copts = _get_copts(copts),
+        linkopts = linkopts + select({
+            "@platforms//os:macos": ["-Wl,-U,_" + symbol for symbol in _PY_EXTRA_DARWIN_UNDEFINED_SYMBOLS],
+            "//conditions:default": [],
+        }),
         linkstatic = _get_static(linkstatic),
         defines = _get_defines(defines),
         features = _get_features(features),
