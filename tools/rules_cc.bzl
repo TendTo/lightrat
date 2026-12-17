@@ -456,10 +456,12 @@ def lightrat_cc_googlebenchmark(
 # or linking fails with "Undefined symbols for architecture arm64".
 # Remove an entry once the nanobind version we depend on lists it.
 _PY_EXTRA_DARWIN_UNDEFINED_SYMBOLS = [
-    # PEP 757 (Python 3.14), used by mpz_from_int in _lightrat.cpp
+    # PEP 757 (Python 3.14), used by mpz_from_int and int_from_mpz in _lightrat.cpp
     "PyLong_Export",
     "PyLong_FreeExport",
     "PyLong_GetNativeLayout",
+    "PyLongWriter_Create",
+    "PyLongWriter_Finish",
 ]
 
 def lightrat_cc_py_extension(name, srcs, copts = [], linkopts = [], linkstatic = True, defines = [], features = [], target_compatible_with = None, **kwargs):

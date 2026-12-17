@@ -117,12 +117,49 @@ mpz_class mpz_from_int(const nb::handle value) {
 }
 
 /**
+ * Convert a 64-bit integer to a Python int.
+ * @param value integer
+ * @return the Python int with the same value
+ */
+nb::int_ int_from_int64(const std::int64_t value) {
+  PyObject* const obj = PyLong_FromLongLong(value);
+  if (obj == nullptr) throw nb::python_error();
+  return nb::steal<nb::int_>(obj);
+}
+
+/**
  * Convert a GMP integer to a Python int, exactly.
+ * Before Python 3.14, values that do not fit in 64 bits go through base 16.
  * @param z GMP integer
  * @return the Python int with the same value
  */
-nb::int_ int_from_mpz(const mpz_class& z) {
-  PyObject* const obj = PyLong_FromString(z.get_str(16).c_str(), nullptr, 16);
+nb::int_ int_from_mpz(mpz_srcptr z) {
+  const std::size_t bits = mpz_sizeinbase(z, 2);
+  if (bits < 64) {
+    // The magnitude fits in 63 bits, so the value fits in a signed 64-bit integer.
+    // Export it as unsigned, since `long` has only 32 bits on Windows
+    std::uint64_t magnitude = 0;
+    mpz_export(&magnitude, nullptr, -1, sizeof(magnitude), 0, 0, z);
+    const auto value = static_cast<std::int64_t>(magnitude);
+    return int_from_int64(mpz_sgn(z) < 0 ? -value : value);
+  }
+#if PY_VERSION_HEX >= 0x030E0000
+  // Python 3.14 can build an int from its digits, which GMP exports directly (PEP 757)
+  static const PyLongLayout* const layout = PyLong_GetNativeLayout();
+  const auto ndigits = static_cast<Py_ssize_t>((bits + layout->bits_per_digit - 1) / layout->bits_per_digit);
+  void* digits = nullptr;
+  PyLongWriter* const writer = PyLongWriter_Create(mpz_sgn(z) < 0, ndigits, &digits);
+  if (writer == nullptr) throw nb::python_error();
+  // GMP writes exactly ndigits digits, filling the nail bits of each with zeros
+  mpz_export(digits, nullptr, layout->digits_order, layout->digit_size, layout->digit_endianness,
+             layout->digit_size * 8 - layout->bits_per_digit, z);
+  PyObject* const obj = PyLongWriter_Finish(writer);
+#else
+  // Room for the digits, the sign and the terminator
+  std::string hex(mpz_sizeinbase(z, 16) + 2, '\0');
+  mpz_get_str(hex.data(), 16, z);
+  PyObject* const obj = PyLong_FromString(hex.c_str(), nullptr, 16);
+#endif
   if (obj == nullptr) throw nb::python_error();
   return nb::steal<nb::int_>(obj);
 }
@@ -201,20 +238,28 @@ enum class Rounding { Floor, Ceil, Trunc };
 nb::int_ round_to_int(const Rational& r, const Rounding rounding) {
   if (r.is_nan()) throw nb::value_error("cannot convert NaN to integer");
   if (!r.is_finite()) raise_overflow_error("cannot convert infinity to integer");
-  const mpz_class num = numerator(r), den = denominator(r);
+  if (r.is_rat32()) {
+    // Compact values fit in 64 bits, where the division truncates and the denominator is positive
+    const std::int64_t num = r.num(), den = r.den();
+    std::int64_t q = num / den;
+    const std::int64_t rem = num % den;
+    if (rounding == Rounding::Floor && rem < 0) --q;
+    if (rounding == Rounding::Ceil && rem > 0) ++q;
+    return int_from_int64(q);
+  }
   mpz_class q;
   switch (rounding) {
     case Rounding::Floor:
-      mpz_fdiv_q(q.get_mpz_t(), num.get_mpz_t(), den.get_mpz_t());
+      mpz_fdiv_q(q.get_mpz_t(), r.gmp_num(), r.gmp_den());
       break;
     case Rounding::Ceil:
-      mpz_cdiv_q(q.get_mpz_t(), num.get_mpz_t(), den.get_mpz_t());
+      mpz_cdiv_q(q.get_mpz_t(), r.gmp_num(), r.gmp_den());
       break;
     case Rounding::Trunc:
-      mpz_tdiv_q(q.get_mpz_t(), num.get_mpz_t(), den.get_mpz_t());
+      mpz_tdiv_q(q.get_mpz_t(), r.gmp_num(), r.gmp_den());
       break;
   }
-  return int_from_mpz(q);
+  return int_from_mpz(q.get_mpz_t());
 }
 
 /**
@@ -278,7 +323,7 @@ std::uint64_t hash_inverse(const std::uint64_t den) {
   static thread_local std::array<Entry, 256> cache{};
   // Fibonacci hashing: the top 8 bits of the product spread the denominators over the entries
   Entry& entry = cache[(den * 0x9E3779B97F4A7C15u) >> 56];
-  if (entry.den != den) entry = {den, inv_mod(den, py_hash_modulus)};
+  if (entry.den != den) entry = {.den = den, .inv = inv_mod(den, py_hash_modulus)};
   return entry.inv;
 }
 
@@ -320,7 +365,7 @@ double divide_to_double(mpz_srcptr num, mpz_srcptr den) {
   if (mpz_sgn(r.get_mpz_t()) != 0) mantissa |= 1;  // Sticky bit, so that inexact quotients are never ties
 
   // Round away the extra bits, at least 2, which the double cannot hold
-  const long mantissa_bits = std::bit_width(mantissa);                                     // NOLINT(runtime/int)
+  const long mantissa_bits = static_cast<long>(std::bit_width(mantissa));                // NOLINT(runtime/int)
   const long extra = std::max(mantissa_bits, long{DBL_MIN_EXP} - shift) - DBL_MANT_DIG;  // NOLINT(runtime/int)
   const std::uint64_t half = std::uint64_t{1} << (extra - 1);
   const std::uint64_t low = mantissa & ((half << 1) - 1);
@@ -501,8 +546,8 @@ The hash is consistent with Python's numeric types, so ``hash(Rational(1, 2)) ==
       .def(nb::init<>(), "Construct the rational number 0.")
       // Python ints are converted exactly, whatever their size. Registered before the float overload
       .def(
-          "__init__", [](Rational* self, const nb::int_& num) { new (self) Rational{rational_from_int(num)}; },
-          "num"_a, "Construct a Rational from an int of any size.")
+          "__init__", [](Rational* self, const nb::int_& num) { new (self) Rational{rational_from_int(num)}; }, "num"_a,
+          "Construct a Rational from an int of any size.")
       .def(
           "__init__",
           [](Rational* self, const nb::int_& num, const nb::int_& den) {
@@ -594,14 +639,14 @@ Decimal points, exponents and a leading ``+`` are not accepted: invalid strings 
           "num",
           [](const Rational& self) {
             if (!self.is_finite()) throw nb::value_error("a non-finite Rational has no numerator");
-            return int_from_mpz(numerator(self));
+            return self.is_rat32() ? int_from_int64(self.num()) : int_from_mpz(self.gmp_num());
           },
           "Numerator of the canonical form of the value. Available for any finite value.")
       .def_prop_ro(
           "den",
           [](const Rational& self) {
             if (!self.is_finite()) throw nb::value_error("a non-finite Rational has no denominator");
-            return int_from_mpz(denominator(self));
+            return self.is_rat32() ? int_from_int64(self.den()) : int_from_mpz(self.gmp_den());
           },
           "Denominator of the canonical form of the value, always positive. Available for any finite value.")
       .def_prop_ro("size", &Rational::size, docstrings::Rational_size)
@@ -641,8 +686,7 @@ Raise ValueError if either value is NaN.
 True)doc")
       .def("compare", int_right(checked_compare), "other"_a)
       .def(
-          "compare", [](const Rational& self, const double o) { return checked_compare(self, Rational{o}); },
-          "other"_a)
+          "compare", [](const Rational& self, const double o) { return checked_compare(self, Rational{o}); }, "other"_a)
       .def("swap", &Rational::swap, "r2"_a, docstrings::Rational_swap)
       .def("invert", &Rational::invert, nb::rv_policy::none, docstrings::Rational_invert)
       .def("negate", &Rational::negate, nb::rv_policy::none, docstrings::Rational_negate)
