@@ -1,0 +1,75 @@
+name: Binaries
+
+on:
+  # Called by the release.yml workflow, which attaches the archives to the release
+  workflow_call:
+    inputs:
+      tag_name:
+        required: true
+        type: string
+  # Run manually to build and check the archives, without releasing anything
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest runners are used on purpose:
+        # the libraries work with the same or newer versions of the system and compiler, but not with older ones
+        include:
+          - os: ubuntu-22.04
+            platform: linux-x86_64
+          - os: ubuntu-22.04-arm
+            platform: linux-arm64
+          - os: macos-15
+            platform: macos-arm64
+            flags: --macos_minimum_os=14.0
+          - os: windows-2022
+            platform: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    env:
+      NAME: lightrat-${{ inputs.tag_name || 'dev' }}-${{ matrix.platform }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag_name }}
+      - uses: ./.github/actions/bazel-cache
+        with:
+          additional-cache-key: binaries-${{ matrix.platform }}
+
+      - name: Test
+        run: bazel test --compilation_mode=opt ${{ matrix.flags }} //tests/...
+
+      - name: Install
+        run: bazel run --compilation_mode=opt ${{ matrix.flags }} //lightrat:install -- --destdir="${{ github.workspace }}/dist/${{ env.NAME }}"
+
+      - name: Check the installed libraries
+        if: runner.os != 'Windows'
+        run: bash scripts/check_install.sh "dist/${{ env.NAME }}"
+
+      - name: Check the installed libraries (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: scripts\check_install.bat "dist\${{ env.NAME }}"
+
+      - name: Create archive
+        if: runner.os != 'Windows'
+        run: tar -C dist -czf "dist/${{ env.NAME }}.tar.gz" "${{ env.NAME }}"
+
+      - name: Create archive (Windows)
+        if: runner.os == 'Windows'
+        run: Compress-Archive -Path "dist/${{ env.NAME }}" -DestinationPath "dist/${{ env.NAME }}.zip"
+
+      - name: Upload archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: binaries-${{ matrix.platform }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error

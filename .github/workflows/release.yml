@@ -20,10 +20,42 @@ permissions:
     attestations: write
     contents: write
 jobs:
+    # Stop before publishing anything if the version was not updated
+    check:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        env:
+            TAG: ${{ inputs.tag_name || github.ref_name }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  ref: ${{ env.TAG }}
+            - name: Check that the tag matches the version
+              run: |
+                  module=$(sed -n 's/^    version = "\(.*\)",\r*$/\1/p' MODULE.bazel | head -n 1)
+                  library=$(sed -n 's/^LIGHTRAT_VERSION = "\(.*\)"\r*$/\1/p' tools/variables.bzl)
+                  echo "tag: $TAG, MODULE.bazel: $module, tools/variables.bzl: $library"
+                  if [ "$TAG" != "$module" ] || [ "$TAG" != "$library" ]; then
+                      echo "::error::The tag does not match the version in MODULE.bazel and tools/variables.bzl"
+                      exit 1
+                  fi
+    # The archives are downloaded by the release job, and prepared by release_prep.sh
+    binaries:
+        needs: check
+        permissions:
+            contents: read
+        uses: ./.github/workflows/binaries.yml
+        with:
+            tag_name: ${{ inputs.tag_name || github.ref_name }}
     release:
+        needs: binaries
         uses: bazel-contrib/.github/.github/workflows/release_ruleset.yaml@v7.7.0
         with:
-            release_files: lightrat-*.tar.gz
+            release_files: |
+                lightrat-*.tar.gz
+                lightrat-*.zip
+                SHA256SUMS
             prerelease: false
             tag_name: ${{ inputs.tag_name || github.ref_name }}
             bazel_test_command: "bazel build //lightrat"

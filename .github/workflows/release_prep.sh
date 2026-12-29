@@ -10,7 +10,10 @@ PREFIX="lightrat-${TAG}"
 ARCHIVE="lightrat-$TAG.tar.gz"
 git archive --format=tar --prefix="${PREFIX}/" "${TAG}" | gzip > "$ARCHIVE"
 
-SHA=$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')
+# The archives created by binaries.yml have been downloaded by the reusable workflow, each in its own folder
+find . -mindepth 2 -type f \( -name "${PREFIX}-*.tar.gz" -o -name "${PREFIX}-*.zip" \) -exec mv {} . \;
+# Fails if there are no binaries
+shasum -a 256 "$ARCHIVE" "${PREFIX}"-*.tar.gz "${PREFIX}"-*.zip > SHA256SUMS
 
 cat << EOF
 ## Using Bzlmod with Bazel 7 or greater
@@ -40,6 +43,20 @@ py_binary(
     deps = ["@lightrat//bindings/python/lightrat"],
 )
 \`\`\`
+
+## Using the pre-built C++ libraries
+
+The archives below contain the headers and the static and shared libraries, built in release mode.
+
+| Archive | Requirements |
+| --- | --- |
+| \`${PREFIX}-linux-x86_64.tar.gz\` | glibc 2.35 or later (e.g., Ubuntu 22.04) |
+| \`${PREFIX}-linux-arm64.tar.gz\` | glibc 2.35 or later (e.g., Ubuntu 22.04) |
+| \`${PREFIX}-macos-arm64.tar.gz\` | macOS 14 or later |
+| \`${PREFIX}-windows-x86_64.zip\` | Visual Studio 2022 or later, building with \`/MD\` |
+
+They include [GMP](https://gmplib.org/), distributed under the LGPLv3 or later: see the \`share/licenses\` folder.
+For any other platform or compiler, build the library from source.
 
 See [the examples](https://github.com/TendTo/lightrat/tree/main/examples) or [the documentation](https://tendto.github.io/lightrat/) for additional details.
 

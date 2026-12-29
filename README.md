@@ -63,6 +63,8 @@ To use the Python bindings, `@lightrat//bindings/python/lightrat`, also add `bui
 
 #### Using lightrat outside Bazel
 
+Download the pre-built library for your platform from the [releases](https://github.com/TendTo/lightrat/releases), or build it from source.
+
 Clone the project and move to the root directory.
 
 ```bash
@@ -77,7 +79,7 @@ bazel run //lightrat:install -- --destdir="$PWD\build"
 ```
 
 Then add `<destdir>/include` to your include path and link against the library in `<destdir>/lib`.
-The library already contains GMP, but the GMP development headers (`gmp.h` and `gmpxx.h`) must be installed.
+The library already contains GMP, and its headers are installed too.
 For example, given the following example code in `example.cpp`:
 
 ```cpp

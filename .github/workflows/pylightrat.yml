@@ -3,6 +3,9 @@ name: lightrat (python) CI
 on:
   push:
     branches: [main]
+    # The paths below are ignored when pushing a tag
+    tags:
+      - "*.*.*"
     paths:
       - "lightrat/**"
       - "bindings/python/**"

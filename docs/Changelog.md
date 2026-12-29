@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [NEXT.VERSION]
 
+### Added
+
+- Releases include the pre-built C++ libraries for Linux, macOS and Windows
+- `bazel run //lightrat:install` also installs the headers of GMP and the licences
+
 ### Fixed
 
+- Linux and macOS: programs linked to the installed shared library looked for `liblightrat_shared` instead of `liblightrat`
 - Windows: `lightrat.dll` exports its symbols, and is installed with its import library `lightrat.dll.lib`
 - Windows: the Python bindings can be built from this repository without enabling the long paths
 - Windows: `bazel run //lightrat:install` no longer fails because of the symbols defined twice by GMP

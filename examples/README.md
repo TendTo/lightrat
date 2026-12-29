@@ -109,12 +109,11 @@ If it fails on Windows with a `ModuleNotFoundError`, see the [Windows path limit
 ## Without bazel
 
 To use lightrat without bazel, you will need to build and install the library first.
+You can also download it from the [releases](https://github.com/TendTo/lightrat/releases) and extract it in the build folder.
 
 ### CPP
 
-First, install [gmp](https://gmplib.org/).
-On Windows you can skip this step, since the headers are copied from the bazel build below.
-Then, build lightrat.
+First, build lightrat.
 The library will be located in the build folder.
 
 ```bash
@@ -127,8 +126,6 @@ On Windows, use the _Developer PowerShell for VS_ with the x64 tools, so that `c
 ```powershell
 # Windows
 bazel run "@lightrat//lightrat:install" -- --destdir="$PWD\build"
-# Copy the headers of gmp, included by the ones of lightrat
-Copy-Item bazel-bin\external\gmp+\gmp.h, bazel-examples\external\gmp+\gmpxx.h build\include
 ```
 
 You can either link lightrat dynamically,

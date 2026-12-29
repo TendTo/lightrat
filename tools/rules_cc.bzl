@@ -212,10 +212,10 @@ def lightrat_cc_shared_library(name, deps, shared_lib_name = None, features = []
         features: A list of features to use when linking the library.
         **kwargs: Additional arguments to pass to cc_shared_library.
     """
-    if type(shared_lib_name) == "string" and "." not in shared_lib_name:
+    if shared_lib_name != None and "." not in shared_lib_name:
         shared_lib_name = select({
-            "//tools:msvc_cl_build": shared_lib_name + ".dll",
-            "//tools:clang_cl_build": shared_lib_name + ".dll",
+            "@platforms//os:windows": shared_lib_name + ".dll",
+            "@platforms//os:macos": "lib" + shared_lib_name + ".dylib",
             "//conditions:default": "lib" + shared_lib_name + ".so",
         })
 

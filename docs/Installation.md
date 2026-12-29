@@ -44,6 +44,22 @@ build --@lightrat//tools:enable_python_build
 
 ## C++ outside Bazel
 
+### Pre-built libraries
+
+The [releases](https://github.com/TendTo/lightrat/releases) after 0.0.3 include the headers and the libraries, built in release mode, for the following platforms:
+
+| Archive | Requirements |
+| --- | --- |
+| `lightrat-<version>-linux-x86_64.tar.gz` | glibc 2.35 or later (e.g., Ubuntu 22.04) |
+| `lightrat-<version>-linux-arm64.tar.gz` | glibc 2.35 or later (e.g., Ubuntu 22.04) |
+| `lightrat-<version>-macos-arm64.tar.gz` | macOS 14 or later |
+| `lightrat-<version>-windows-x86_64.zip` | Visual Studio 2022 or later, building with `/MD` |
+
+Extract the archive and use it in place of the `build` folder in the commands below.
+If your platform or compiler is not supported, build the libraries from source.
+
+### Build from source
+
 Install the headers and libraries into a folder of your choice:
 
 ```bash
@@ -59,10 +75,10 @@ This produces:
 
 - `include/lightrat/*.h`: the headers. Include `<lightrat/lightrat.hpp>` from C++ or `<lightrat/lightrat.h>` from C.
 - `lib/liblightrat.a` and `lib/liblightrat.so` (`.dylib` on macOS, `lightrat.lib` and `lightrat.dll` on Windows, with its import library `lightrat.dll.lib`).
+- `include/gmp.h` and `include/gmpxx.h`: the headers of GMP, included by the ones of lightrat.
+- `share/licenses`: the licences of lightrat and GMP.
 
-Both libraries already contain GMP, so there is no need to link it separately.
-However, the headers include `gmp.h` and `gmpxx.h`, so the GMP development headers must be installed
-(e.g., `libgmp-dev` on Debian and Ubuntu, `gmp` on Homebrew).
+Both libraries already contain GMP, so there is no need to install it or link it separately.
 Linking your own copy of GMP as well is fine.
 
 ```bash

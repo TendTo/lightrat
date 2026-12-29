@@ -1,0 +1,13 @@
+lightrat
+Copyright 2026 lightrat
+
+Licensed under the Apache License, Version 2.0.
+
+The libraries of lightrat, both static and shared, contain the GNU MP Library (GMP), https://gmplib.org/.
+GMP is free software, used here under the terms of the GNU Lesser General Public License, either version 3 or, at your
+option, any later version. When lightrat is installed, the text of its licences is in share/licenses/gmp.
+
+The version of GMP and its source code are the ones of the `gmp` module in the MODULE.bazel file of lightrat, available
+in the Bazel Central Registry, https://registry.bazel.build/modules/gmp.
+To use a modified version of GMP, override that module, e.g., with `local_path_override`, and build lightrat from the
+source archive attached to every release, https://github.com/TendTo/lightrat/releases.

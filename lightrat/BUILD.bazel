@@ -102,11 +102,8 @@ lightrat_cc_binary(
 
 lightrat_cc_shared_library(
     name = "lightrat_shared",
-    # The import library refers to the DLL by name, so it must match the name of the installed file
-    shared_lib_name = select({
-        "@platforms//os:windows": "lightrat.dll",
-        "//conditions:default": None,
-    }),
+    # The name is stored in the library and in the programs linked to it, so the file must not be renamed when installed
+    shared_lib_name = "lightrat",
     deps = [":lightrat"],
 )
 
@@ -149,26 +146,51 @@ pkg_files(
     prefix = "lib",
     renames = select({
         "@platforms//os:windows": {
-            ":lightrat_shared": "lightrat.dll",
             ":lightrat_shared_import": "lightrat.dll.lib",
             ":lightrat_static": "lightrat.lib",
         },
-        "@platforms//os:linux": {
-            ":lightrat_shared": "liblightrat.so",
-            ":lightrat_static": "liblightrat.a",
-        },
-        "@platforms//os:macos": {
-            ":lightrat_shared": "liblightrat.dylib",
+        "//conditions:default": {
             ":lightrat_static": "liblightrat.a",
         },
     }),
 )
 
+# The headers of lightrat include the ones of GMP, which is already part of the libraries
+pkg_files(
+    name = "gmp_headers",
+    srcs = [
+        "@gmp//:gmp_h",
+        "@gmp//:gmpxx.h",
+    ],
+    prefix = "include",
+)
+
+pkg_files(
+    name = "licences",
+    srcs = [
+        "//:LICENCE",
+        "//:NOTICE",
+    ],
+    prefix = "share/licenses/lightrat",
+)
+
+pkg_files(
+    name = "gmp_licences",
+    srcs = [
+        "@gmp//:COPYING",
+        "@gmp//:COPYING.LESSERv3",
+    ],
+    prefix = "share/licenses/gmp",
+)
+
 pkg_install(
     name = "install",
     srcs = [
+        ":gmp_headers",
+        ":gmp_licences",
         ":headers",
         ":libs",
+        ":licences",
     ],
 )
 
