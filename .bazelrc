@@ -1,6 +1,8 @@
 # Workspace status command
 build --enable_platform_specific_config
 build --incompatible_default_to_explicit_init_py
+# Do not add the default C and C++ standards, since they are set explicitly (e.g., by GMP and below)
+build --features=-default_c_std
 build --features=-default_cpp_std
 build --features=external_include_paths
 

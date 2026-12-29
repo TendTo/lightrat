@@ -1,4 +1,6 @@
 build --enable_platform_specific_config
+build --features=-default_c_std
+build --features=-default_cpp_std
 build --features=external_include_paths
 build:windows --cxxopt=/std:c++20
 build:linux --cxxopt=-std=c++20
