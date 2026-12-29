@@ -2,6 +2,44 @@
 
 Some examples of how to use the lightrat library.
 
+## Windows path limit
+
+> [!WARNING]
+> By default, Windows does not allow paths longer than 260 characters.
+> Bazel creates deeply nested folders, and the paths are even longer when lightrat is a dependency of another project, as in these examples.
+> Building the Python bindings can exceed the limit, while the C++ library is not affected.
+
+When it happens, the build fails because some files cannot be found, even though they exist.
+The error usually looks like one of these:
+
+- `ModuleNotFoundError: No module named 'cxxheaderparser.parser'`
+- `ImportError`, while running a Python tool or test
+- `Filename too long`
+
+There are two ways to solve it.
+
+**Use a shorter output folder.** It does not require administrator privileges.
+Pass it to every bazel command, before the name of the command,
+
+```powershell
+bazel --output_user_root=C:/bzl run --@lightrat//tools:enable_python_build //:example_py
+```
+
+or set it once for all your projects, by adding this line to the `.bazelrc` file in your home directory (`%USERPROFILE%\.bazelrc`).
+It is also used when building the Python package with pip.
+
+```bash
+startup --output_user_root=C:/bzl
+```
+
+The first build in the new folder starts from scratch.
+
+**Enable the long paths.** Run this command from a PowerShell with administrator privileges, then restart the computer.
+
+```powershell
+Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem LongPathsEnabled 1
+```
+
 ## With bazel
 
 Integrating the ligthrat library in a bazel project is pretty straightforward.
@@ -66,6 +104,8 @@ py_binary(
 bazel run --@lightrat//tools:enable_python_build //:example_py
 ```
 
+If it fails on Windows with a `ModuleNotFoundError`, see the [Windows path limit](#windows-path-limit).
+
 ## Without bazel
 
 To use lightrat without bazel, you will need to build and install the library first.
@@ -73,11 +113,22 @@ To use lightrat without bazel, you will need to build and install the library fi
 ### CPP
 
 First, install [gmp](https://gmplib.org/).
+On Windows you can skip this step, since the headers are copied from the bazel build below.
 Then, build lightrat.
 The library will be located in the build folder.
 
 ```bash
+# Linux / macOS
 bazel run @lightrat//lightrat:install -- --destdir=$(pwd)/build
+```
+
+On Windows, use the _Developer PowerShell for VS_ with the x64 tools, so that `cl` is available.
+
+```powershell
+# Windows
+bazel run "@lightrat//lightrat:install" -- --destdir="$PWD\build"
+# Copy the headers of gmp, included by the ones of lightrat
+Copy-Item bazel-bin\external\gmp+\gmp.h, bazel-examples\external\gmp+\gmpxx.h build\include
 ```
 
 You can either link lightrat dynamically,
@@ -89,6 +140,14 @@ g++ -std=c++20 -Ibuild/include example.cpp -Lbuild/lib -llightrat -o example
 LD_LIBRARY_PATH=build/lib ./example # `examples` needs to find build/lib/liblightrat.so
 ```
 
+```powershell
+# Windows
+# lightrat.dll.lib is the import library of lightrat.dll
+cl /EHsc /MD /std:c++20 /DLIGHTRAT_SHARED /Ibuild\include example.cpp /link build\lib\lightrat.dll.lib
+$env:PATH = "$PWD\build\lib;$env:PATH" # `example` needs to find build\lib\lightrat.dll
+.\example.exe
+```
+
 or statically
 
 ```bash
@@ -96,6 +155,12 @@ or statically
 # g++ can be replaced with clang++
 g++ -std=c++20 -Ibuild/include example.cpp -Lbuild/lib -llightrat -o example -static
 ./example # `example` is NOT a dynamic executable
+```
+
+```powershell
+# Windows
+cl /EHsc /MD /std:c++20 /Ibuild\include example.cpp /link build\lib\lightrat.lib
+.\example.exe # `example` does NOT need lightrat.dll
 ```
 
 ### Python
@@ -107,6 +172,18 @@ We provide a pre-built version on [Pypi](https://pypi.org/project/lightrat/), bu
 # Install the pre-built version from pypi
 pip install lightrat
 # Build the python library from source
+pip install ..
+```
+
+If you are using Python from the Microsoft Store, building from source may fail with `DLL load failed while importing _lightrat`.
+It happens when the bazel server is started by that Python, so start it from the shell first.
+
+```powershell
+# Windows, with Python from the Microsoft Store
+Push-Location ..
+bazel shutdown
+bazel info server_pid # Starts a new server
+Pop-Location
 pip install ..
 ```
 

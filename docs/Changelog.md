@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [NEXT.VERSION]
+
+### Fixed
+
+- Windows: `lightrat.dll` exports its symbols, and is installed with its import library `lightrat.dll.lib`
+- Windows: the Python bindings can be built from this repository without enabling the long paths
+- Windows: `bazel run //lightrat:install` no longer fails because of the symbols defined twice by GMP
+
 ## [0.0.3]
 
 ### Added

@@ -51,14 +51,14 @@ git clone https://github.com/TendTo/lightrat.git
 cd lightrat
 # Linux / macOS
 bazel run //lightrat:install -- --destdir=$(pwd)/build
-# Windows (PowerShell or cmd)
-bazel run //lightrat:install -- --destdir=%cd%\build
+# Windows (PowerShell)
+bazel run //lightrat:install -- --destdir="$PWD\build"
 ```
 
 This produces:
 
 - `include/lightrat/*.h`: the headers. Include `<lightrat/lightrat.hpp>` from C++ or `<lightrat/lightrat.h>` from C.
-- `lib/liblightrat.a` and `lib/liblightrat.so` (`.dylib` on macOS, `lightrat.lib` and `lightrat.dll` on Windows).
+- `lib/liblightrat.a` and `lib/liblightrat.so` (`.dylib` on macOS, `lightrat.lib` and `lightrat.dll` on Windows, with its import library `lightrat.dll.lib`).
 
 Both libraries already contain GMP, so there is no need to link it separately.
 However, the headers include `gmp.h` and `gmpxx.h`, so the GMP development headers must be installed
@@ -73,6 +73,13 @@ g++ -std=c++20 -Ibuild/include main.cpp build/lib/liblightrat.a -o example
 # Shared library: the loader must be able to find it at runtime
 g++ -std=c++20 -Ibuild/include main.cpp -Lbuild/lib -llightrat -o example
 LD_LIBRARY_PATH=build/lib ./example   # DYLD_LIBRARY_PATH on macOS
+```
+
+On Windows, link `lightrat.lib` for the static library, or `lightrat.dll.lib` for the shared one.
+In the latter case, define `LIGHTRAT_SHARED` to use `lightrat_status_string`, and keep `lightrat.dll` in the folder of the program or on the `PATH`:
+
+```bat
+cl /EHsc /MD /std:c++20 /DLIGHTRAT_SHARED /Ibuild\include main.cpp /link build\lib\lightrat.dll.lib
 ```
 
 Replace `g++` with `clang++` to use Clang. A compiler with C++20 support is required.

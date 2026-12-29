@@ -72,8 +72,8 @@ cd lightrat
 # Linux / macOS
 bazel run //lightrat:install -- --destdir=$(pwd)/build
 
-# Windows (PowerShell or cmd)
-bazel run //lightrat:install -- --destdir=%cd%\build
+# Windows (PowerShell)
+bazel run //lightrat:install -- --destdir="$PWD\build"
 ```
 
 Then add `<destdir>/include` to your include path and link against the library in `<destdir>/lib`.
@@ -245,6 +245,21 @@ uv pip install .
 ```
 
 ## Troubleshooting
+
+### Python packages not found on Windows
+
+Errors such as `ModuleNotFoundError` or `ImportError` when building or testing the Python bindings are usually caused by paths longer than 260 characters.
+Either enable the long paths, from a PowerShell with administrator privileges,
+
+```powershell
+Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem LongPathsEnabled 1
+```
+
+or use a shorter output folder, by adding this line to the `.bazelrc` file in your home directory
+
+```bash
+startup --output_user_root=C:/bzl
+```
 
 ### Bazel server stuck
 

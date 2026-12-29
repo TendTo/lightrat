@@ -102,11 +102,29 @@ lightrat_cc_binary(
 
 lightrat_cc_shared_library(
     name = "lightrat_shared",
+    # The import library refers to the DLL by name, so it must match the name of the installed file
+    shared_lib_name = select({
+        "@platforms//os:windows": "lightrat.dll",
+        "//conditions:default": None,
+    }),
     deps = [":lightrat"],
+)
+
+# Import library, needed on Windows to link the DLL
+filegroup(
+    name = "lightrat_shared_import",
+    srcs = [":lightrat_shared"],
+    output_group = "interface_library",
 )
 
 lightrat_cc_static_library(
     name = "lightrat_static",
+    # GMP defines some inline functions (e.g., mpz_get_ui) in more than one object file when built with MSVC.
+    # The definitions are equivalent, so do not treat the duplicates as an error
+    features = select({
+        "@platforms//os:windows": ["-symbol_check"],
+        "//conditions:default": [],
+    }),
     deps = [":lightrat"],
 )
 
@@ -124,11 +142,15 @@ pkg_files(
     srcs = [
         ":lightrat_shared",
         ":lightrat_static",
-    ],
+    ] + select({
+        "@platforms//os:windows": [":lightrat_shared_import"],
+        "//conditions:default": [],
+    }),
     prefix = "lib",
     renames = select({
         "@platforms//os:windows": {
             ":lightrat_shared": "lightrat.dll",
+            ":lightrat_shared_import": "lightrat.dll.lib",
             ":lightrat_static": "lightrat.lib",
         },
         "@platforms//os:linux": {

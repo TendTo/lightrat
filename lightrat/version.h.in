@@ -22,10 +22,20 @@
 /** Short description of the library. */
 #define LIGHTRAT_DESCRIPTION      "@LIGHTRAT_DESCRIPTION@"
 
+/*
+ * Define LIGHTRAT_SHARED when linking lightrat.dll on Windows, where the variables of a DLL must be imported explicitly.
+ * It is not needed for functions, nor on the other platforms.
+ */
+#if defined(_WIN32) && defined(LIGHTRAT_SHARED)
+#define LIGHTRAT_IMPORT __declspec(dllimport)
+#else
+#define LIGHTRAT_IMPORT
+#endif
+
 /**
  * String identifying the version of the library and the mode it was built in.
  * @code
  * std::cout << lightrat_status_string << std::endl;
  * @endcode
  */
-extern const char* lightrat_status_string;
+extern LIGHTRAT_IMPORT const char* lightrat_status_string;

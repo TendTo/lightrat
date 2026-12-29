@@ -88,7 +88,7 @@ def _get_copts(rule_copts, cc_test = False):
     """
     return select({
         "//tools:gcc_build": (GCC_TEST_FLAGS if cc_test else GCC_FLAGS) + rule_copts,
-        "//tools:clang_build": (CLANG_CL_TEST_FLAGS if cc_test else CLANG_FLAGS) + rule_copts,
+        "//tools:clang_build": (CLANG_TEST_FLAGS if cc_test else CLANG_FLAGS) + rule_copts,
         "//tools:msvc_cl_build": (MSVC_CL_TEST_FLAGS if cc_test else MSVC_CL_FLAGS) + rule_copts,
         "//tools:clang_cl_build": (CLANG_CL_TEST_FLAGS if cc_test else CLANG_CL_FLAGS) + rule_copts,
         "//conditions:default": CXX_FLAGS + rule_copts,
@@ -198,8 +198,10 @@ def lightrat_cc_library(
         **kwargs
     )
 
-def lightrat_cc_shared_library(name, deps, shared_lib_name = None, **kwargs):
+def lightrat_cc_shared_library(name, deps, shared_lib_name = None, features = [], **kwargs):
     """Creates a rule to declare a C++ shared library.
+
+    On Windows, all the symbols are exported, as it happens by default on the other platforms.
 
     Args:
         name: The name of the library.
@@ -207,9 +209,10 @@ def lightrat_cc_shared_library(name, deps, shared_lib_name = None, **kwargs):
         shared_lib_name: The name of the shared library file.
             If the extension is not provided, it will be inferred based on the platform.
             If not provided, it will be inferred from the name.
+        features: A list of features to use when linking the library.
         **kwargs: Additional arguments to pass to cc_shared_library.
     """
-    if shared_lib_name != None and "." not in shared_lib_name:
+    if type(shared_lib_name) == "string" and "." not in shared_lib_name:
         shared_lib_name = select({
             "//tools:msvc_cl_build": shared_lib_name + ".dll",
             "//tools:clang_cl_build": shared_lib_name + ".dll",
@@ -220,6 +223,10 @@ def lightrat_cc_shared_library(name, deps, shared_lib_name = None, **kwargs):
         name = name,
         deps = deps,
         shared_lib_name = shared_lib_name,
+        features = features + select({
+            "@platforms//os:windows": ["windows_export_all_symbols"],
+            "//conditions:default": [],
+        }),
         **kwargs
     )
 

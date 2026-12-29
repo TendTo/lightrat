@@ -75,8 +75,8 @@ cd lightrat
 
 # Linux / macOS
 bazel run //lightrat:install -- --destdir=$(pwd)/build
-# Windows (PowerShell or cmd)
-bazel run //lightrat:install -- --destdir=%cd%\build
+# Windows (PowerShell)
+bazel run //lightrat:install -- --destdir="$PWD\build"
 ```
 
 Then, create a source file like the following
