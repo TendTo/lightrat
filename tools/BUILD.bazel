@@ -13,13 +13,15 @@ exports_files([
 ])
 
 # Generate the docstrings of the Python bindings from the Doxygen documentation of the C++ headers.
-# It lives here rather than in bindings/python/lightrat, so that it is not installed with the Python package
+# It lives here rather than in bindings/python/lightrat, so that it is not installed with the Python package.
+# The names of this target and of the lightrat_build pip hub are short on purpose: they are part of the path of the
+# Python packages, which on Windows must be shorter than 260 characters, unless long paths are enabled
 py_binary(
-    name = "doxygen_docstring_extractor",
+    name = "docgen",
     srcs = ["doxygen_docstring_extractor.py"],
     main = "doxygen_docstring_extractor.py",
     python_version = "PY3",
-    deps = ["@lightrat_build_pypi//cxxheaderparser"],
+    deps = ["@lightrat_build//cxxheaderparser"],
 )
 
 ######################################################################################

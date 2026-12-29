@@ -24,9 +24,9 @@ genrule(
     name = "doxygen_docstrings",
     srcs = ["//lightrat:documented_headers"],
     outs = ["doxygen_docstrings.h"],
-    cmd = "$(location //tools:doxygen_docstring_extractor) $(SRCS) $(OUTS)",
-    cmd_bat = "$(location //tools:doxygen_docstring_extractor) $(SRCS) $(OUTS)",
-    tools = ["//tools:doxygen_docstring_extractor"],
+    cmd = "$(location //tools:docgen) $(SRCS) $(OUTS)",
+    cmd_bat = "$(location //tools:docgen) $(SRCS) $(OUTS)",
+    tools = ["//tools:docgen"],
 )
 
 py_library(
