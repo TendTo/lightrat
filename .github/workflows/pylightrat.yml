@@ -6,13 +6,13 @@ on:
     paths:
       - "lightrat/**"
       - "bindings/python/**"
-      - "test/**"
+      - "tests/**"
   pull_request:
     branches: [main]
     paths:
       - "lightrat/**"
       - "bindings/python/**"
-      - "test/**"
+      - "tests/**"
   workflow_dispatch:
 
 jobs:

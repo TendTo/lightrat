@@ -5,12 +5,12 @@ on:
     branches: [main]
     paths:
       - "lightrat/**"
-      - "test/**"
+      - "tests/**"
   pull_request:
     branches: [main]
     paths:
       - "lightrat/**"
-      - "test/**"
+      - "tests/**"
   workflow_dispatch:
 
 jobs:
