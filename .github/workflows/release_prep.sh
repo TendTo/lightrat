@@ -56,6 +56,7 @@ The archives below contain the headers and the static and shared libraries, buil
 | \`${PREFIX}-windows-x86_64.zip\` | Visual Studio 2022 or later, building with \`/MD\` |
 
 They include [GMP](https://gmplib.org/), distributed under the LGPLv3 or later: see the \`share/licenses\` folder.
+The headers of GMP are not included and must be available on your machine: see [how to install them](https://github.com/TendTo/lightrat/blob/${TAG}/docs/Installation.md#gmp-headers).
 For any other platform or compiler, build the library from source.
 
 See [the examples](https://github.com/TendTo/lightrat/tree/main/examples) or [the documentation](https://tendto.github.io/lightrat/) for additional details.

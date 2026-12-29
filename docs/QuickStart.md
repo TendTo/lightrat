@@ -105,7 +105,7 @@ int main() {
 ```
 
 Compile and run the resulting binary.
-The GMP development headers must be installed, but GMP itself is already contained in the library.
+The [GMP development headers must be installed](Installation.md#gmp-headers), but GMP itself is already contained in the library.
 
 ```bash
 # Replace g++ with clang++ to use Clang

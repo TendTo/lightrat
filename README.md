@@ -79,7 +79,8 @@ bazel run //lightrat:install -- --destdir="$PWD\build"
 ```
 
 Then add `<destdir>/include` to your include path and link against the library in `<destdir>/lib`.
-The library already contains GMP, and its headers are installed too.
+The library already contains GMP, but the GMP headers must be available on your machine (e.g., `sudo apt install libgmp-dev`).
+See [how to install them on each platform](docs/Installation.md#gmp-headers).
 For example, given the following example code in `example.cpp`:
 
 ```cpp

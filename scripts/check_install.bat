@@ -2,7 +2,9 @@
 rem Check that the installed library can be used outside of bazel,
 rem by compiling and running examples\example.cpp with the static and the shared library.
 rem
-rem Usage: scripts\check_install.bat <install_dir>
+rem The headers of GMP must be available on the machine.
+rem
+rem Usage: scripts\check_install.bat <install_dir> [<gmp_include_dir>]
 setlocal
 
 set "INSTALL_DIR=%~f1"
@@ -11,6 +13,8 @@ set "OUT_DIR=%TEMP%\lightrat_check_%RANDOM%%RANDOM%"
 
 where cl >nul 2>nul
 if errorlevel 1 for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" >nul
+
+if not "%~2"=="" set "INCLUDE=%~f2;%INCLUDE%"
 
 mkdir "%OUT_DIR%" || exit /b 1
 call :check

@@ -155,16 +155,6 @@ pkg_files(
     }),
 )
 
-# The headers of lightrat include the ones of GMP, which is already part of the libraries
-pkg_files(
-    name = "gmp_headers",
-    srcs = [
-        "@gmp//:gmp_h",
-        "@gmp//:gmpxx.h",
-    ],
-    prefix = "include",
-)
-
 pkg_files(
     name = "licences",
     srcs = [
@@ -174,6 +164,8 @@ pkg_files(
     prefix = "share/licenses/lightrat",
 )
 
+# GMP is part of the libraries, so its licences must be distributed with them.
+# Its headers are not installed: they are expected to be available on the host machine
 pkg_files(
     name = "gmp_licences",
     srcs = [
@@ -186,7 +178,6 @@ pkg_files(
 pkg_install(
     name = "install",
     srcs = [
-        ":gmp_headers",
         ":gmp_licences",
         ":headers",
         ":libs",

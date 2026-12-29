@@ -15,10 +15,10 @@ Check the installation with `python3 -m lightrat` (`py -m lightrat` on Windows).
 If no wheel matches your platform, pip builds the package from source, which requires [Bazel](https://bazel.build/) on the `PATH` and may take a while.
 The build can be tuned with environment variables:
 
-| Variable | Effect |
-| --- | --- |
+| Variable                    | Effect                                                                                  |
+| --------------------------- | --------------------------------------------------------------------------------------- |
 | `LIGHTRAT_BAZEL_DISK_CACHE` | Bazel disk cache used by the build. Defaults to `~/.cache/bazel-lightrat-disk-cache-py` |
-| `LIGHTRAT_BAZEL_SHUTDOWN` | If set, shut the Bazel server down after the build |
+| `LIGHTRAT_BAZEL_SHUTDOWN`   | If set, shut the Bazel server down after the build                                      |
 
 The Python bindings always use `lightrat::Rational<>`, with infinity and NaN enabled.
 Building them from source, also as a Bazel dependency, downloads the Python package
@@ -44,16 +44,37 @@ build --@lightrat//tools:enable_python_build
 
 ## C++ outside Bazel
 
+### GMP headers
+
+The headers of lightrat include `gmp.h` and `gmpxx.h`, which are **not** distributed with it.
+The headers of [GMP](https://gmplib.org/) 6 must be available on your machine to compile a program that uses lightrat.
+There is no need to link GMP, since the libraries of lightrat already contain it.
+
+| Platform                                                                           | Command                                   | Additional compiler flag                            |
+| ---------------------------------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------- |
+| Debian, Ubuntu                                                                     | `sudo apt install libgmp-dev`             |                                                     |
+| Fedora                                                                             | `sudo dnf install gmp-devel`              |                                                     |
+| macOS ([Homebrew](https://formulae.brew.sh/formula/gmp))                           | `brew install gmp`                        | `-I$(brew --prefix)/include`                        |
+| Windows ([vcpkg](https://learn.microsoft.com/en-us/vcpkg/get_started/get-started)) | `vcpkg install gmp:x64-windows-static-md` | `/I<vcpkg>\installed\x64-windows-static-md\include` |
+
+Replace `<vcpkg>` with the folder of your vcpkg installation.
+Keep the `static-md` triplet: with the default one, `gmp.h` expects GMP to be in its own DLL, and programs that use GMP directly may fail to link `lightrat.lib`.
+For other systems, see the [list of the packages of GMP](https://repology.org/project/gmp/versions),
+or the [instructions to build it from source](https://gmplib.org/manual/Installing-GMP.html) in its manual.
+In the latter case, configure it with `--enable-cxx` to also install `gmpxx.h`.
+
+This is not needed when using lightrat from Bazel or Python.
+
 ### Pre-built libraries
 
 The [releases](https://github.com/TendTo/lightrat/releases) after 0.0.3 include the headers and the libraries, built in release mode, for the following platforms:
 
-| Archive | Requirements |
-| --- | --- |
-| `lightrat-<version>-linux-x86_64.tar.gz` | glibc 2.35 or later (e.g., Ubuntu 22.04) |
-| `lightrat-<version>-linux-arm64.tar.gz` | glibc 2.35 or later (e.g., Ubuntu 22.04) |
-| `lightrat-<version>-macos-arm64.tar.gz` | macOS 14 or later |
-| `lightrat-<version>-windows-x86_64.zip` | Visual Studio 2022 or later, building with `/MD` |
+| Archive                                  | Requirements                                     |
+| ---------------------------------------- | ------------------------------------------------ |
+| `lightrat-<version>-linux-x86_64.tar.gz` | glibc 2.35 or later (e.g., Ubuntu 22.04)         |
+| `lightrat-<version>-linux-arm64.tar.gz`  | glibc 2.35 or later (e.g., Ubuntu 22.04)         |
+| `lightrat-<version>-macos-arm64.tar.gz`  | macOS 14 or later                                |
+| `lightrat-<version>-windows-x86_64.zip`  | Visual Studio 2022 or later, building with `/MD` |
 
 Extract the archive and use it in place of the `build` folder in the commands below.
 If your platform or compiler is not supported, build the libraries from source.
@@ -75,11 +96,9 @@ This produces:
 
 - `include/lightrat/*.h`: the headers. Include `<lightrat/lightrat.hpp>` from C++ or `<lightrat/lightrat.h>` from C.
 - `lib/liblightrat.a` and `lib/liblightrat.so` (`.dylib` on macOS, `lightrat.lib` and `lightrat.dll` on Windows, with its import library `lightrat.dll.lib`).
-- `include/gmp.h` and `include/gmpxx.h`: the headers of GMP, included by the ones of lightrat.
 - `share/licenses`: the licences of lightrat and GMP.
 
-Both libraries already contain GMP, so there is no need to install it or link it separately.
-Linking your own copy of GMP as well is fine.
+Then compile your program, with the [headers of GMP](#gmp-headers) available on your machine:
 
 ```bash
 # Static library: the program has no runtime dependency on lightrat
@@ -95,7 +114,7 @@ On Windows, link `lightrat.lib` for the static library, or `lightrat.dll.lib` fo
 In the latter case, define `LIGHTRAT_SHARED` to use `lightrat_status_string`, and keep `lightrat.dll` in the folder of the program or on the `PATH`:
 
 ```bat
-cl /EHsc /MD /std:c++20 /DLIGHTRAT_SHARED /Ibuild\include main.cpp /link build\lib\lightrat.dll.lib
+cl /EHsc /MD /std:c++20 /DLIGHTRAT_SHARED /Ibuild\include /I<vcpkg>\installed\x64-windows-static-md\include main.cpp /link build\lib\lightrat.dll.lib
 ```
 
 Replace `g++` with `clang++` to use Clang. A compiler with C++20 support is required.
@@ -106,16 +125,16 @@ The library is configured with the following Bazel flags.
 Pass them on the command line, e.g., `bazel build //lightrat --//tools:enable_nan=False`.
 From a module that depends on lightrat, prefix them with the repository name: `--@lightrat//tools:enable_nan=False`.
 
-| Flag | Default | Effect |
-| --- | --- | --- |
-| `enable_infinity` | `True` | Defines `LIGHTRAT_INFINITY`. When disabled, the C API uses a Rational without infinity |
-| `enable_nan` | `True` | Defines `LIGHTRAT_NAN`. When disabled, the C API uses a Rational without NaN |
-| `enable_explicit_constructor` | `True` | Sets `LIGHTRAT_EXPLICIT_CONSTRUCTOR` to `explicit`, or to nothing to allow implicit conversions to Rational |
-| `enable_explicit_cast` | `True` | Sets `LIGHTRAT_EXPLICIT_CAST` to `explicit`, or to nothing to allow implicit conversions from Rational |
-| `enable_thread_safe` | `True` | Defines `LIGHTRAT_THREAD_SAFE`, which guards the internal store of GMP values with a mutex. Always enabled for free-threaded Python |
-| `enable_static_build` | `False` | Link every target statically, including the C++ runtime |
-| `enable_dynamic_build` | `False` | Link the targets dynamically |
-| `enable_python_build` | `False` | Build the Python bindings. Prefer `--config=py` |
+| Flag                          | Default | Effect                                                                                                                              |
+| ----------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `enable_infinity`             | `True`  | Defines `LIGHTRAT_INFINITY`. When disabled, the C API uses a Rational without infinity                                              |
+| `enable_nan`                  | `True`  | Defines `LIGHTRAT_NAN`. When disabled, the C API uses a Rational without NaN                                                        |
+| `enable_explicit_constructor` | `True`  | Sets `LIGHTRAT_EXPLICIT_CONSTRUCTOR` to `explicit`, or to nothing to allow implicit conversions to Rational                         |
+| `enable_explicit_cast`        | `True`  | Sets `LIGHTRAT_EXPLICIT_CAST` to `explicit`, or to nothing to allow implicit conversions from Rational                              |
+| `enable_thread_safe`          | `True`  | Defines `LIGHTRAT_THREAD_SAFE`, which guards the internal store of GMP values with a mutex. Always enabled for free-threaded Python |
+| `enable_static_build`         | `False` | Link every target statically, including the C++ runtime                                                                             |
+| `enable_dynamic_build`        | `False` | Link the targets dynamically                                                                                                        |
+| `enable_python_build`         | `False` | Build the Python bindings. Prefer `--config=py`                                                                                     |
 
 In C++, the `Infinity` and `NaN` template parameters of `lightrat::Rational` are chosen independently of these flags:
 `lightrat::Rational<false, false>` is always available.
@@ -129,15 +148,15 @@ g++ -std=c++20 -DLIGHTRAT_EXPLICIT_CONSTRUCTOR= -DLIGHTRAT_EXPLICIT_CAST= -Ibuil
 
 The repository also defines some configurations in `.bazelrc`:
 
-| Configuration | Purpose |
-| --- | --- |
-| `--config=dbg` | Debug build |
-| `--config=opt` | Optimized build with `-O3` |
-| `--config=bench` | Optimized static build for the benchmarks |
-| `--config=py` | Build the Python bindings |
-| `--config=msan` | AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer (GCC, Clang) |
-| `--config=tsan` | ThreadSanitizer. Requires ASLR to be disabled, e.g., with `--run_under="setarch x86_64 -R"` |
-| `--config=dwyu` | Check that every target declares the dependencies it includes |
+| Configuration    | Purpose                                                                                     |
+| ---------------- | ------------------------------------------------------------------------------------------- |
+| `--config=dbg`   | Debug build                                                                                 |
+| `--config=opt`   | Optimized build with `-O3`                                                                  |
+| `--config=bench` | Optimized static build for the benchmarks                                                   |
+| `--config=py`    | Build the Python bindings                                                                   |
+| `--config=msan`  | AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer (GCC, Clang)                 |
+| `--config=tsan`  | ThreadSanitizer. Requires ASLR to be disabled, e.g., with `--run_under="setarch x86_64 -R"` |
+| `--config=dwyu`  | Check that every target declares the dependencies it includes                               |
 
 ## Endianness
 

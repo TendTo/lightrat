@@ -111,6 +111,10 @@ If it fails on Windows with a `ModuleNotFoundError`, see the [Windows path limit
 To use lightrat without bazel, you will need to build and install the library first.
 You can also download it from the [releases](https://github.com/TendTo/lightrat/releases) and extract it in the build folder.
 
+> [!IMPORTANT]
+> The C++ example also needs the headers of GMP, `gmp.h` and `gmpxx.h`, which are not installed with lightrat.
+> See [how to install them on each platform](../docs/Installation.md#gmp-headers).
+
 ### CPP
 
 First, build lightrat.
@@ -122,6 +126,7 @@ bazel run @lightrat//lightrat:install -- --destdir=$(pwd)/build
 ```
 
 On Windows, use the _Developer PowerShell for VS_ with the x64 tools, so that `cl` is available.
+The commands below expect `$env:VCPKG_ROOT` to be the folder of the vcpkg installation that provides GMP.
 
 ```powershell
 # Windows
@@ -140,7 +145,7 @@ LD_LIBRARY_PATH=build/lib ./example # `examples` needs to find build/lib/libligh
 ```powershell
 # Windows
 # lightrat.dll.lib is the import library of lightrat.dll
-cl /EHsc /MD /std:c++20 /DLIGHTRAT_SHARED /Ibuild\include example.cpp /link build\lib\lightrat.dll.lib
+cl /EHsc /MD /std:c++20 /DLIGHTRAT_SHARED /Ibuild\include "/I$env:VCPKG_ROOT\installed\x64-windows-static-md\include" example.cpp /link build\lib\lightrat.dll.lib
 $env:PATH = "$PWD\build\lib;$env:PATH" # `example` needs to find build\lib\lightrat.dll
 .\example.exe
 ```
@@ -156,7 +161,7 @@ g++ -std=c++20 -Ibuild/include example.cpp -Lbuild/lib -llightrat -o example -st
 
 ```powershell
 # Windows
-cl /EHsc /MD /std:c++20 /Ibuild\include example.cpp /link build\lib\lightrat.lib
+cl /EHsc /MD /std:c++20 /Ibuild\include "/I$env:VCPKG_ROOT\installed\x64-windows-static-md\include" example.cpp /link build\lib\lightrat.lib
 .\example.exe # `example` does NOT need lightrat.dll
 ```
 

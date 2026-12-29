@@ -48,14 +48,26 @@ jobs:
       - name: Install
         run: bazel run --compilation_mode=opt ${{ matrix.flags }} //lightrat:install -- --destdir="${{ github.workspace }}/dist/${{ env.NAME }}"
 
-      - name: Check the installed libraries
-        if: runner.os != 'Windows'
-        run: bash scripts/check_install.sh "dist/${{ env.NAME }}"
+      # The headers of GMP are not part of the archive, so install them as the users are expected to
+      - name: Check the installed libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgmp-dev
+          bash scripts/check_install.sh "dist/${{ env.NAME }}"
+
+      - name: Check the installed libraries (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install gmp
+          bash scripts/check_install.sh "dist/${{ env.NAME }}" "$(brew --prefix)/include"
 
       - name: Check the installed libraries (Windows)
         if: runner.os == 'Windows'
         shell: cmd
-        run: scripts\check_install.bat "dist\${{ env.NAME }}"
+        run: |
+          "%VCPKG_INSTALLATION_ROOT%\vcpkg.exe" install gmp:x64-windows-static-md || exit /b 1
+          call scripts\check_install.bat "dist\${{ env.NAME }}" "%VCPKG_INSTALLATION_ROOT%\installed\x64-windows-static-md\include"
 
       - name: Create archive
         if: runner.os != 'Windows'

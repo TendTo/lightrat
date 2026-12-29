@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Releases include the pre-built C++ libraries for Linux, macOS and Windows
-- `bazel run //lightrat:install` also installs the headers of GMP and the licences
+- `bazel run //lightrat:install` also installs the licences of lightrat and GMP
+- Instructions to install the headers of GMP, needed to use the C++ library outside Bazel
 
 ### Fixed
 
