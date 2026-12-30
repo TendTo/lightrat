@@ -46,7 +46,9 @@ jobs:
         run: bazel test --compilation_mode=opt ${{ matrix.flags }} //tests/...
 
       - name: Install
-        run: bazel run --compilation_mode=opt ${{ matrix.flags }} //lightrat:install -- --destdir="${{ github.workspace }}/dist/${{ env.NAME }}"
+        # Keep the quotes around '--': on the Windows runner, bazel is a PowerShell script (npm shim),
+        # and PowerShell drops an unquoted '--' when calling a script
+        run: bazel run --compilation_mode=opt ${{ matrix.flags }} //lightrat:install '--' --destdir="${{ github.workspace }}/dist/${{ env.NAME }}"
 
       # The headers of GMP are not part of the archive, so install them as the users are expected to
       - name: Check the installed libraries (Linux)
