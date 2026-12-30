@@ -9,7 +9,7 @@
 
 /** Name of the library. */
 #define LIGHTRAT_PROGRAM_NAME     "@LIGHTRAT_NAME@"
-/** Version of the library as a string, e.g., `"0.0.3"`. */
+/** Version of the library as a string, e.g., `"0.0.4"`. */
 #define LIGHTRAT_VERSION_STRING   "@LIGHTRAT_VERSION@"
 /** Version of the library as an unquoted token. Use `LIGHTRAT_VERSION_STRING` or the numeric components instead. */
 #define LIGHTRAT_VERSION_FULL      @LIGHTRAT_VERSION@

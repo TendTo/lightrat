@@ -29,7 +29,7 @@ Building them from source, also as a Bazel dependency, downloads the Python pack
 Add lightrat to your `MODULE.bazel`:
 
 ```bzl
-bazel_dep(name = "lightrat", version = "0.0.3")
+bazel_dep(name = "lightrat", version = "0.0.4")
 ```
 
 and add `@lightrat//lightrat` to the `deps` of your target, then include `<lightrat/lightrat.hpp>`.
@@ -67,7 +67,7 @@ This is not needed when using lightrat from Bazel or Python.
 
 ### Pre-built libraries
 
-The [releases](https://github.com/TendTo/lightrat/releases) after 0.0.3 include the headers and the libraries, built in release mode, for the following platforms:
+The [releases](https://github.com/TendTo/lightrat/releases) from 0.0.4 onwards include the headers and the libraries, built in release mode, for the following platforms:
 
 | Archive                                  | Requirements                                     |
 | ---------------------------------------- | ------------------------------------------------ |

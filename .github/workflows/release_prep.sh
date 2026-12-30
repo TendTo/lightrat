@@ -16,7 +16,7 @@ find . -mindepth 2 -type f \( -name "${PREFIX}-*.tar.gz" -o -name "${PREFIX}-*.z
 shasum -a 256 "$ARCHIVE" "${PREFIX}"-*.tar.gz "${PREFIX}"-*.zip > SHA256SUMS
 
 cat << EOF
-## Using Bzlmod with Bazel 7 or greater
+## Using Bzlmod with Bazel 8.5 or greater
 
 \`\`\`starlark
 # MODULE.bazel

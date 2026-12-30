@@ -27,7 +27,7 @@ If a wheel is not available, the package manager will try to build the package f
 
 To use lightrat compiling it from source you will need
 
-- [Bazel](https://bazel.build/) 8.1.1
+- [Bazel](https://bazel.build/) 8.5.0 or later
   - We suggest using [bazelisk](https://github.com/bazelbuild/bazelisk) to manage Bazel's version.
 - C++ compiler with C++20 support.  
   We tested in particular:
@@ -42,7 +42,7 @@ Add lightrat to your `MODULE.bazel` and depend on it directly:
 ```bzl
 # MODULE.bazel file
 
-bazel_dep(name = "lightrat", version = "0.0.3")
+bazel_dep(name = "lightrat", version = "0.0.4")
 ```
 
 If you don't want to depend on the [Bazel package registry](https://registry.bazel.build/home) or need a not-yet-published version of this module, you can use a `git_override` by adding the following lines below bazel_dep in your MODULE.bazel file:
@@ -50,7 +50,7 @@ If you don't want to depend on the [Bazel package registry](https://registry.baz
 ```bzl
 # MODULE.bazel file
 
-bazel_dep(name = "lightrat", version = "0.0.3")
+bazel_dep(name = "lightrat", version = "0.0.4")
 git_override(
     module_name = "lightrat",
     commit = "aacc1c856c350a89a0fa9c43b9318a248d5f1781", # Commit hash you want to use

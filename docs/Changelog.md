@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [NEXT.VERSION]
+## [0.0.4]
 
 ### Added
 
@@ -13,10 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bazel run //lightrat:install` also installs the licences of lightrat and GMP
 - Instructions to install the headers of GMP, needed to use the C++ library outside Bazel
 
+### Changed
+
+- Updated dependencies: rules_cc 0.2.31 and depend_on_what_you_use 1.4.0
+
+### Removed
+
+- Support for Bazel 7. The minimum version is now Bazel 8.5.0, required by rules_python
+
 ### Fixed
 
 - Linux and macOS: programs linked to the installed shared library looked for `liblightrat_shared` instead of `liblightrat`
-- Windows: `lightrat.dll` exports its symbols, and is installed with its import library `lightrat.dll.lib`
+- Windows: `lightrat.dll` exports its symbols, and is installed with its import library `lightrat.dll.lib`.
+  Define `LIGHTRAT_SHARED` when linking it to use `lightrat_status_string`
 - Windows: the Python bindings can be built from this repository without enabling the long paths
 - Windows: `bazel run //lightrat:install` no longer fails because of the symbols defined twice by GMP
 
@@ -103,6 +112,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
+[0.0.4]: https://github.com/TendTo/lightrat/compare/0.0.3...0.0.4
 [0.0.3]: https://github.com/TendTo/lightrat/compare/0.0.2...0.0.3
 [0.0.2]: https://github.com/TendTo/lightrat/compare/0.0.1...0.0.2
 [0.0.1]: https://github.com/TendTo/lightrat/tree/0.0.1
